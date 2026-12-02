@@ -70,6 +70,8 @@ data class LauncherSettings(
     val appCategories: List<AppCategory>? = null,
     val preferNonAccessibility: Boolean = false,
     val calendar: CalendarPreferences = CalendarPreferences(),
+    val notificationBatching: com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings =
+        com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings(),
 ) {
     /** Icon designer overrides precede this order; system icons always follow it. */
     val enabledIconPackPackages: List<String>

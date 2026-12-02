@@ -145,6 +145,7 @@ import com.galaxyrio.gracelauncher.ui.settings.LocalSettingsSystemBarBackground
 import com.galaxyrio.gracelauncher.ui.settings.SettingsSystemBarBackground
 import com.galaxyrio.gracelauncher.ui.theme.LocalWallpaperFontColor
 import com.galaxyrio.gracelauncher.ui.overlays.LauncherOverlay
+import com.galaxyrio.gracelauncher.ui.overlays.NotificationBatchIndicator
 import kotlinx.coroutines.CompletableDeferred
 import com.galaxyrio.gracelauncher.ui.overlays.DismissNotificationsDialog
 import com.galaxyrio.gracelauncher.ui.overlays.LauncherOverlays
@@ -232,6 +233,10 @@ fun LauncherRoute(
         screenFlowPending = false
         viewModel.refreshTasks()
     }
+    val postNotificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        screenFlowPending = false
+    }
+    val notificationBatchRequested by viewModel.notificationBatchRequested.collectAsStateWithLifecycle()
     fun finishTask(id: Long) {
         viewModel.completeTask(id) { result ->
             val message = when (result) {
@@ -452,6 +457,21 @@ fun LauncherRoute(
             runCatching { launchScreenFlow { mediaAccessLauncher.launch(MediaAccess.settingsIntent(context)) } }
                 .onFailure { openSystemApp(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         },
+        openBatchNotification = { key, revision ->
+            viewModel.openBatchNotification(key, revision).also { opened ->
+                if (!opened) Toast.makeText(context, R.string.notification_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        },
+        clearBatchNotification = viewModel::clearBatchNotification,
+        clearNotificationBatch = viewModel::clearNotificationBatch,
+        notificationBatchSeen = viewModel::notificationBatchSeen,
+        setNotificationBatching = viewModel::setNotificationBatching,
+        requestPostNotifications = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
+                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                launchScreenFlow { postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        },
         controlMedia = { sessionId, command ->
             if (!viewModel.controlMedia(sessionId, command)) {
                 val fallback = if (sessionId == IdleMediaSessionId) uiState.settings.mediaAppKey?.let(uiState::findItem) else null
@@ -640,6 +660,8 @@ fun LauncherRoute(
             uiState = uiState,
             widgetEditRequest = widgetEditRequest,
             returnHomeRequests = viewModel.returnHomeRequests,
+            notificationBatchRequested = notificationBatchRequested,
+            onNotificationBatchShown = viewModel::notificationBatchShown,
             preserveScreenOnReturn = { screenFlowPending || viewModel.privateSpaceController.state.value.authenticating },
             onCalendarHomeVisible = viewModel::setCalendarHomeVisible,
             onDateClick = { launchScreenFlow { permissionLauncher.launch(Manifest.permission.READ_CALENDAR) } },
@@ -672,6 +694,8 @@ fun LauncherRoute(
 internal fun LauncherScreen(
     uiState: LauncherUiState,
     returnHomeRequests: Flow<Unit> = emptyFlow(),
+    notificationBatchRequested: Boolean = false,
+    onNotificationBatchShown: () -> Unit = {},
     onDateClick: () -> Unit,
     onClockClick: () -> Unit,
     onLaunchApp: (LauncherApp) -> Unit,
@@ -913,6 +937,13 @@ internal fun LauncherScreen(
     )
     LaunchedEffect(returnHomeRequests) {
         returnHomeRequests.collect { returnHome() }
+    }
+    LaunchedEffect(notificationBatchRequested) {
+        if (notificationBatchRequested) {
+            drawerOpen = false; selectedLetter = null; editingHome = false
+            overlay = LauncherOverlay.NotificationBatch
+            onNotificationBatchShown()
+        }
     }
     LaunchedEffect(widgetEditRequest) {
         if (widgetEditRequest > 0) {
@@ -1288,6 +1319,7 @@ internal fun LauncherScreen(
                 .then(if (drawerTransition != null) Modifier.background(homeScrim) else Modifier),
           ) { page ->
            if (page == 0 && (homeEnabled || editingHome)) {
+            Box(Modifier.fillMaxSize()) {
             HomeScreen(
                 uiState = uiState,
                 topSpace = homeTop,
@@ -1326,6 +1358,14 @@ internal fun LauncherScreen(
                 onDismissMedia = actions.dismissMedia,
                 modifier = Modifier.fillMaxSize(),
             )
+            val batchCount = uiState.notificationBatch.count
+            if (batchCount > 0 && !editingHome) {
+                NotificationBatchIndicator(batchCount,
+                    Modifier.align(Alignment.TopCenter).padding(top = statusBarHeight + 8.dp)) {
+                    overlay = LauncherOverlay.NotificationBatch
+                }
+            }
+            }
            } else if (page != 0) {
             CompositionLocalProvider(LocalHomeAnimationTarget provides false) {
             WidgetScreen(uiState, actions, statusBarHeight, bottomInset, editingWidgetScreen,

@@ -1,0 +1,88 @@
+package com.galaxyrio.gracelauncher
+
+import android.app.Notification
+import com.galaxyrio.gracelauncher.data.notifications.BatchCandidate
+import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
+import com.galaxyrio.gracelauncher.data.notifications.nextDelivery
+import com.galaxyrio.gracelauncher.data.notifications.shouldHold
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NotificationBatchingTest {
+    private val zone = ZoneId.of("America/Los_Angeles")
+    private fun at(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant()
+    private fun local(instant: java.time.Instant?) = instant?.atZone(zone)?.toLocalDateTime()?.toString()
+    private val times = listOf(8 * 60, 12 * 60, 20 * 60)
+
+    @Test fun nextDeliveryIsTheNextTimeToday() {
+        assertEquals("2026-12-02T12:00", local(nextDelivery(at("2026-12-02T09:30"), times, zone)))
+    }
+
+    @Test fun nextDeliveryRollsOverToTomorrow() {
+        assertEquals("2026-12-03T08:00", local(nextDelivery(at("2026-12-02T21:00"), times, zone)))
+    }
+
+    @Test fun deliveryWithinAMinuteIsSkipped() {
+        // A snooze must always have a real duration, so 11:59:30 waits for 20:00, not 12:00.
+        assertEquals("2026-12-02T20:00", local(nextDelivery(at("2026-12-02T11:59:30"), times, zone)))
+    }
+
+    @Test fun unsortedAndInvalidTimesAreIgnored() {
+        assertEquals("2026-12-02T12:00", local(nextDelivery(at("2026-12-02T09:00"), listOf(20 * 60, -5, 12 * 60, 24 * 60), zone)))
+    }
+
+    @Test fun noTimesMeansNoDelivery() {
+        assertNull(nextDelivery(at("2026-12-02T09:00"), emptyList(), zone))
+    }
+
+    @Test fun deliveryInADaylightSavingGapMovesForward() {
+        // 2026-03-08 02:30 does not exist in Los Angeles; it becomes 03:30.
+        val next = nextDelivery(at("2026-03-08T01:00"), listOf(2 * 60 + 30), zone)
+        assertEquals(ZonedDateTime.of(2026, 3, 8, 3, 30, 0, 0, zone).toInstant(), next)
+    }
+
+    private val enabled = NotificationBatchingSettings(enabled = true, allowedPackages = setOf("sms.app"))
+    private fun candidate(
+        packageName: String = "mail.app", ownPackage: Boolean = false, currentUser: Boolean = true,
+        ongoing: Boolean = false, category: String? = null, fullScreen: Boolean = false, media: Boolean = false,
+        hasText: Boolean = true,
+    ) = BatchCandidate(packageName, ownPackage, currentUser, ongoing, category, fullScreen, media, hasText)
+
+    @Test fun ordinaryNotificationsAreHeld() {
+        assertTrue(shouldHold(candidate(), enabled))
+        assertTrue(shouldHold(candidate(category = Notification.CATEGORY_MESSAGE), enabled))
+        assertTrue(shouldHold(candidate(category = Notification.CATEGORY_EMAIL), enabled))
+    }
+
+    @Test fun allowedAppsAndDisabledBatchingAreDelivered() {
+        assertFalse(shouldHold(candidate(packageName = "sms.app"), enabled))
+        assertFalse(shouldHold(candidate(), enabled.copy(enabled = false)))
+        assertFalse(shouldHold(candidate(), enabled.copy(deliveryMinutes = emptyList())))
+    }
+
+    @Test fun urgentAndSystemNotificationsAreAlwaysDelivered() {
+        listOf(Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_NAVIGATION,
+            Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS).forEach {
+            assertFalse(it, shouldHold(candidate(category = it), enabled))
+        }
+        assertFalse(shouldHold(candidate(ongoing = true), enabled))
+        assertFalse(shouldHold(candidate(fullScreen = true), enabled))
+        assertFalse(shouldHold(candidate(media = true), enabled))
+    }
+
+    @Test fun ownOtherProfileAndBlankNotificationsAreDelivered() {
+        assertFalse(shouldHold(candidate(ownPackage = true), enabled))
+        assertFalse(shouldHold(candidate(currentUser = false), enabled))
+        assertFalse(shouldHold(candidate(hasText = false), enabled))
+    }
+
+    @Test fun deliveryTimesAreNormalized() {
+        assertEquals(listOf(60, 600), NotificationBatchingSettings(deliveryMinutes = listOf(600, 60, 600, 1440, -1)).normalized().deliveryMinutes)
+    }
+}

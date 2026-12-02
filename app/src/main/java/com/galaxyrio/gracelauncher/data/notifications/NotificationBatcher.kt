@@ -1,0 +1,275 @@
+package com.galaxyrio.gracelauncher.data.notifications
+
+import android.app.Notification
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.service.notification.StatusBarNotification
+import androidx.annotation.MainThread
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+
+/** What the listener must do with a posted notification. */
+internal sealed interface BatchDecision {
+    data object Deliver : BatchDecision
+    data class Hold(val durationMillis: Long) : BatchDecision
+    /** A cleared notification came back at delivery time: dismiss it for good. */
+    data object Cancel : BatchDecision
+}
+
+/** The delivered, uncleared batch the launcher shows. Content lives only in memory. */
+data class NotificationBatchState(
+    val notifications: Map<String, List<AppNotification>> = emptyMap(),
+    /** Delivered notifications whose content is not in memory yet (after a launcher restart). */
+    val pendingContent: Int = 0,
+    val nextDelivery: Long? = null,
+) {
+    val count: Int get() = notifications.values.sumOf { it.size } + pendingContent
+}
+
+/**
+ * Holds notifications by snoozing them until the next delivery time. At each delivery time the
+ * system re-posts every held notification; they are snoozed again straight away (before the
+ * system's delayed alert plays) and announced by one summary notification instead.
+ *
+ * Only identities are persisted (keys, packages, times). Notification text, icons and intents stay
+ * in memory, and the system's re-post at each delivery refreshes them after a restart.
+ */
+@MainThread
+internal class NotificationBatcher(private val now: () -> Long = System::currentTimeMillis) {
+    private data class Held(
+        val key: String,
+        val packageName: String,
+        val groupKey: String,
+        val groupSummary: Boolean,
+        val releaseAt: Long,
+        val delivered: Boolean = false,
+        val cleared: Boolean = false,
+        /** When it first arrived; each re-post carries the delivery time instead. */
+        val firstPosted: Long = 0L,
+    )
+
+    @Volatile var settings: NotificationBatchingSettings? = null
+
+    private val held = linkedMapOf<String, Held>()
+    private val content = AppNotificationStore()
+    private var preferences: android.content.SharedPreferences? = null
+    private var appContext: Context? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var announceNew = false
+    private var summaryShowing = false
+    private val _state = MutableStateFlow(NotificationBatchState())
+    val state = _state.asStateFlow()
+
+    /** Called once the listener service exists; restores identities saved before a restart. */
+    fun attach(context: Context) {
+        if (appContext != null) return
+        appContext = context.applicationContext
+        preferences = context.getSharedPreferences(PreferencesFile, Context.MODE_PRIVATE)
+        held.clear()
+        runCatching { JSONArray(preferences?.getString(HeldKey, "[]")) }.getOrNull()?.let { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val key = item.optString("key").takeIf(String::isNotEmpty) ?: continue
+                held[key] = Held(key, item.optString("package"), item.optString("group"),
+                    item.optBoolean("groupSummary"), item.optLong("releaseAt"),
+                    item.optBoolean("delivered"), item.optBoolean("cleared"), item.optLong("firstPosted"))
+            }
+        }
+        content.connected(emptyList(), context = context) { key -> clear(key); true }
+        publish()
+    }
+
+    fun connected(active: List<StatusBarNotification>) {
+        summaryShowing = active.any(::isSummary)
+        sweep()
+    }
+
+    /** Decides before any other work, so a snooze lands before the system's delayed alert. */
+    fun decide(sbn: StatusBarNotification): BatchDecision {
+        val settings = settings ?: return BatchDecision.Deliver
+        val time = now()
+        val existing = held[sbn.key]
+        if (existing != null && time >= existing.releaseAt - RepostTolerance) {
+            // The system's re-post at delivery time.
+            if (existing.cleared) {
+                held.remove(sbn.key); save()
+                return BatchDecision.Cancel
+            }
+            val next = settings.takeIf { it.enabled }?.let { nextDelivery(Instant.ofEpochMilli(time), it.deliveryMinutes) }
+            if (next == null) {
+                // Batching was turned off: let it through as a normal notification.
+                held.remove(sbn.key); save(); content.removed(sbn.key); publish()
+                return BatchDecision.Deliver
+            }
+            if (!existing.delivered && !existing.groupSummary) announceNew = true
+            held[sbn.key] = existing.copy(releaseAt = next.toEpochMilli(), delivered = true)
+            save()
+            return BatchDecision.Hold(next.toEpochMilli() - time)
+        }
+        if (!shouldHold(candidate(sbn), settings)) return BatchDecision.Deliver
+        val next = nextDelivery(Instant.ofEpochMilli(time), settings.deliveryMinutes) ?: return BatchDecision.Deliver
+        // An update to an already delivered notification joins the next batch again.
+        held[sbn.key] = Held(sbn.key, sbn.packageName, sbn.groupKey,
+            sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, next.toEpochMilli(), firstPosted = sbn.postTime)
+        save()
+        return BatchDecision.Hold(next.toEpochMilli() - time)
+    }
+
+    /** After a successful snooze: keep the content in memory and settle the batch shortly. */
+    fun held(sbn: StatusBarNotification) {
+        content.posted(sbn)
+        handler.removeCallbacks(settle)
+        handler.postDelayed(settle, SettleDelay)
+        publish()
+    }
+
+    /** A snooze failed (for example the listener lost its binding): forget the notification. */
+    fun holdFailed(key: String) {
+        if (held.remove(key) != null) { save(); content.removed(key); publish() }
+    }
+
+    fun removed(sbn: StatusBarNotification) {
+        if (isSummary(sbn)) summaryShowing = false
+    }
+
+    fun disconnected() {
+        handler.removeCallbacks(settle)
+    }
+
+    fun open(context: Context, key: String, revision: Long): Boolean {
+        val opened = content.open(context, key, revision)
+        if (opened) clear(key)
+        return opened
+    }
+
+    fun clear(key: String) {
+        val entry = held[key] ?: return
+        held[key] = entry.copy(cleared = true)
+        // A group summary goes with its last child, as it would in the shade.
+        held.values.filter {
+            it.groupSummary && !it.cleared && it.packageName == entry.packageName && it.groupKey == entry.groupKey &&
+                held.values.none { child -> !child.groupSummary && !child.cleared &&
+                    child.packageName == it.packageName && child.groupKey == it.groupKey }
+        }.forEach { held[it.key] = it.copy(cleared = true) }
+        save()
+        content.removed(key)
+        publish()
+        if (state.value.count == 0) cancelSummary()
+    }
+
+    /** Clears the delivered batch; notifications still waiting for their first delivery stay held. */
+    fun clearAll() {
+        held.replaceAll { key, entry ->
+            if (entry.delivered) { content.removed(key); entry.copy(cleared = true) } else entry
+        }
+        save()
+        publish()
+        cancelSummary()
+    }
+
+    /** Opening the batch reads it: the summary notification goes away, the list stays. */
+    fun seen() = cancelSummary()
+
+    /**
+     * Runs once a burst of re-posts has settled. New deliveries post the summary (one alert); an
+     * unread summary is updated in place without alerting again.
+     */
+    private val settle = Runnable {
+        sweep()
+        val context = appContext ?: return@Runnable
+        val batch = state.value
+        if (batch.count == 0) {
+            if (summaryShowing) cancelSummary()
+        } else if (announceNew || summaryShowing) {
+            NotificationBatchSummary.show(context, batch.count, batch.notifications.keys.map { appLabel(context, it) })
+            summaryShowing = true
+        }
+        announceNew = false
+    }
+
+    /** Held notifications that missed their re-post were cancelled by their app while snoozed. */
+    private fun sweep() {
+        val stale = now() - StaleAfter
+        val removed = held.values.filter { it.releaseAt < stale }.map { it.key }
+        if (removed.isEmpty()) return
+        removed.forEach { held.remove(it); content.removed(it) }
+        save(); publish()
+    }
+
+    private fun cancelSummary() {
+        appContext?.let(NotificationBatchSummary::cancel)
+        summaryShowing = false
+    }
+
+    private fun publish() {
+        val delivered = held.values.filter { it.delivered && !it.cleared }
+        val firstPosted = delivered.associate { it.key to it.firstPosted }
+        val shown = content.state.value.mapValues { (_, list) ->
+            list.mapNotNull { notification ->
+                firstPosted[notification.key]?.let { time ->
+                    if (time > 0) notification.copy(postedAt = time) else notification
+                }
+            }.sortedByDescending { it.postedAt }
+        }.filterValues { it.isNotEmpty() }
+        val shownKeys = shown.values.flatten().map { it.key }.toSet()
+        val missing = delivered.count { !it.groupSummary && it.key !in shownKeys }
+        _state.value = NotificationBatchState(shown, missing,
+            held.values.filter { !it.cleared }.minOfOrNull { it.releaseAt })
+    }
+
+    private fun save() {
+        val array = JSONArray()
+        held.values.forEach {
+            array.put(JSONObject().put("key", it.key).put("package", it.packageName).put("group", it.groupKey)
+                .put("groupSummary", it.groupSummary).put("releaseAt", it.releaseAt)
+                .put("delivered", it.delivered).put("cleared", it.cleared).put("firstPosted", it.firstPosted))
+        }
+        preferences?.edit { putString(HeldKey, array.toString()) }
+    }
+
+    private fun isSummary(sbn: StatusBarNotification) =
+        sbn.packageName == appContext?.packageName && sbn.id == NotificationBatchSummary.NotificationId
+
+    private fun candidate(sbn: StatusBarNotification): BatchCandidate {
+        val notification = sbn.notification
+        val extras = notification.extras
+        return BatchCandidate(
+            packageName = sbn.packageName,
+            ownPackage = sbn.packageName == appContext?.packageName,
+            currentUser = sbn.user == Process.myUserHandle(),
+            ongoing = sbn.isOngoing || notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0,
+            category = notification.category,
+            fullScreen = notification.fullScreenIntent != null,
+            media = extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true,
+            hasText = extras != null && notification.visibility != Notification.VISIBILITY_SECRET && (
+                !extras.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() ||
+                    !extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank() ||
+                    !extras.getCharSequence(Notification.EXTRA_BIG_TEXT).isNullOrBlank() ||
+                    extras.containsKey(Notification.EXTRA_MESSAGES)),
+        )
+    }
+
+    private fun appLabel(context: Context, packageName: String): String = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    }.getOrDefault(packageName)
+
+    private companion object {
+        const val PreferencesFile = "notification_batching"
+        const val HeldKey = "held"
+        /** Re-posts arrive at the end of the snooze; allow for alarm skew. */
+        const val RepostTolerance = 5_000L
+        /** Re-posts for one delivery arrive within a second; announce once they settle. */
+        const val SettleDelay = 2_000L
+        /** A held notification not re-posted this long after its delivery was cancelled by its app. */
+        const val StaleAfter = 10 * 60_000L
+    }
+}
+
+internal val notificationBatcher = NotificationBatcher()

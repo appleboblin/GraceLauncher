@@ -109,6 +109,13 @@ data class LauncherActions(
     val launchShortcutAt: ((LauncherShortcut, Rect) -> Unit)? = null,
     val launchShortcut: (LauncherShortcut) -> Unit = {},
     val requestMediaAccess: () -> Unit = {},
+    val openBatchNotification: (String, Long) -> Boolean = { _, _ -> false },
+    val clearBatchNotification: (String) -> Unit = {},
+    val clearNotificationBatch: () -> Unit = {},
+    val notificationBatchSeen: () -> Unit = {},
+    val setNotificationBatching: (Boolean) -> Unit = {},
+    /** Android 13+ needs permission for the batch summary notification. */
+    val requestPostNotifications: () -> Unit = {},
     val controlMedia: (String, MediaCommand) -> Unit = { _, _ -> },
     val dismissMedia: (String, Long) -> Boolean = { _, _ -> false },
     val dismissNotification: (String, Long) -> Boolean = { _, _ -> false },

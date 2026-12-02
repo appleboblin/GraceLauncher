@@ -1,0 +1,144 @@
+package com.galaxyrio.gracelauncher.ui.settings
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.galaxyrio.gracelauncher.R
+import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
+import com.galaxyrio.gracelauncher.ui.LauncherActions
+import com.galaxyrio.gracelauncher.ui.LauncherUiState
+import com.galaxyrio.gracelauncher.ui.components.AppSelectionList
+import com.galaxyrio.gracelauncher.ui.components.LauncherIcon
+import com.galaxyrio.gracelauncher.ui.components.LauncherSymbol
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+@Composable
+internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit,
+    onChooseApps: () -> Unit) {
+    val settings = state.settings.notificationBatching
+    var addingTime by rememberSaveable { mutableStateOf(false) }
+    fun update(change: (NotificationBatchingSettings) -> NotificationBatchingSettings) = actions.updateSettings {
+        it.copy(notificationBatching = change(it.notificationBatching).normalized())
+    }
+    SettingsScaffold(stringResource(R.string.notification_batch_settings), "notification_batching", onBack) { padding ->
+        SettingsList(padding) {
+            item {
+                SettingsFeatureBanner(stringResource(R.string.notification_batch_enable), settings.enabled, "notification_batch_enabled") { enabled ->
+                    actions.setNotificationBatching(enabled)
+                    if (enabled) {
+                        actions.requestPostNotifications()
+                        if (!state.media.hasAccess) actions.requestMediaAccess()
+                    }
+                }
+            }
+            item {
+                Text(stringResource(if (settings.enabled) R.string.notification_batch_explanation else R.string.notification_batch_turn_off_note),
+                    Modifier.padding(horizontal = 8.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (settings.enabled && !state.media.hasAccess) item {
+                SettingsActionItem(stringResource(R.string.notification_batch_access_required), null, 0, 1,
+                    "notification_batch_access", leading = { LauncherIcon(LauncherSymbol.Notifications) }) { actions.requestMediaAccess() }
+            }
+            item { SettingsHeading(stringResource(R.string.notification_batch_times)) }
+            val times = settings.deliveryMinutes
+            if (times.isEmpty()) item {
+                Text(stringResource(R.string.notification_batch_no_times), Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.error)
+            }
+            times.forEachIndexed { index, minute ->
+                item(key = "time:$minute") {
+                    val label = formatMinute(minute)
+                    val removeLabel = stringResource(R.string.notification_batch_remove_time, label)
+                    SettingsActionItem(label, null, index, times.size + 1, "notification_batch_time_$minute",
+                        trailing = { TextButton(onClick = { update { it.copy(deliveryMinutes = it.deliveryMinutes - minute) } },
+                            Modifier.semantics { contentDescription = removeLabel }) { Text("✕") } },
+                        leading = { LauncherIcon(LauncherSymbol.Clock) }) {}
+                }
+            }
+            item {
+                SettingsActionItem(stringResource(R.string.notification_batch_add_time), null, times.size, times.size + 1,
+                    "notification_batch_add_time", leading = { LauncherIcon(LauncherSymbol.Plus) }) { addingTime = true }
+            }
+            item { SettingsHeading(stringResource(R.string.notification_batch_allowed_apps)) }
+            item {
+                val allowed = settings.allowedPackages.orEmpty()
+                val names = state.allApps.filter { it.packageName in allowed && it.folderId == null && it.shortcut == null &&
+                    !it.isWorkProfile && !it.isPrivateSpace && !it.isCloneProfile }
+                    .distinctBy { it.packageName }.map { it.label }.sorted()
+                SettingsActionItem(stringResource(R.string.notification_batch_allowed_apps),
+                    names.joinToString(", ").ifEmpty { null } ?: pluralStringResource(R.plurals.settings_select_count, 0, 0),
+                    0, 1, "notification_batch_allowed_apps", leading = { LauncherIcon(LauncherSymbol.Apps) }, onClick = onChooseApps)
+            }
+        }
+    }
+    if (addingTime) {
+        val context = LocalContext.current
+        val picker = rememberTimePickerState(12, 0, DateFormat.is24HourFormat(context))
+        AlertDialog(onDismissRequest = { addingTime = false }, title = { Text(stringResource(R.string.notification_batch_add_time)) },
+            text = { TimePicker(picker) }, confirmButton = {
+                TextButton(onClick = {
+                    val minute = picker.hour * 60 + picker.minute
+                    update { it.copy(deliveryMinutes = it.deliveryMinutes + minute) }
+                    addingTime = false
+                }) { Text(stringResource(R.string.done)) }
+            }, dismissButton = { TextButton(onClick = { addingTime = false }) { Text(stringResource(R.string.settings_cancel)) } })
+    }
+}
+
+/** Apps whose notifications are never held; selection is by package, so every activity of an app counts. */
+@Composable
+internal fun NotificationBatchingAppsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit) {
+    val allowed = state.settings.notificationBatching.allowedPackages.orEmpty()
+    var selection by rememberSaveable { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    val selectedPackages = allowed.toMutableSet().apply {
+        selection.forEach { (pkg, on) -> if (on) add(pkg) else remove(pkg) }
+    }.toSet()
+    val apps = state.allApps.filter { it.folderId == null && it.shortcut == null && !it.isWorkProfile &&
+        !it.isPrivateSpace && !it.isCloneProfile && !it.isLauncherSettings }
+    val query = rememberTextFieldState()
+    SettingsScaffold(stringResource(R.string.notification_batch_allowed_apps), "notification_batch_apps", onBack,
+        actions = {
+            SettingsAppBarAction(text = stringResource(R.string.settings_save), onClick = {
+                actions.updateSettings { it.copy(notificationBatching = it.notificationBatching.copy(allowedPackages = selectedPackages)) }
+                onBack()
+            }, enabled = LocalSettingsStorageState.current.canEdit)
+        },
+    ) { padding ->
+        AppSelectionList(
+            apps = apps, selectedKeys = apps.filter { it.packageName in selectedPackages }.map { it.key }.toSet(), query = query,
+            onSelect = { app -> selection = selection + (app.packageName to (app.packageName !in selectedPackages)) },
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+            itemTagPrefix = "notification_batch_app",
+        ) {
+            item {
+                Text(stringResource(R.string.notification_batch_allowed_apps_description),
+                    Modifier.padding(horizontal = 8.dp, vertical = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private fun formatMinute(minute: Int): String =
+    LocalTime.of(minute / 60, minute % 60).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
