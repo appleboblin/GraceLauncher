@@ -72,7 +72,7 @@ private fun graceWidgetLabel(widget: GraceWidget): String = stringResource(when 
     GraceWidget.ClockCalendar -> R.string.settings_clock_style
     GraceWidget.Media -> R.string.settings_media_player
     GraceWidget.Baseline -> R.string.grace_widget_baseline
-    GraceWidget.Notifications -> R.string.notification_batch_title
+    GraceWidget.Notifications -> R.string.notification_batch_summary
 })
 
 private fun GraceWidget.symbol() = when (this) {

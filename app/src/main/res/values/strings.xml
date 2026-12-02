@@ -1324,6 +1324,10 @@
     <string name="notification_batch_allowed_apps_description">Notifications from these apps arrive immediately as usual.</string>
     <string name="notification_batch_turn_off_note">Notifications already held arrive normally at their delivery time.</string>
     <string name="notification_batch_title">Notifications</string>
+    <string name="notification_batch_summary">Notification Summary</string>
+    <string name="notification_batch_check">Check your notification summary</string>
+    <string name="notification_batch_summary_notification">Summary notification</string>
+    <string name="notification_batch_summary_notification_summary">Notify once when a batch is delivered. Off delivers silently to the home screen.</string>
     <string name="notification_batch_clear_all">Clear all</string>
     <string name="notification_batch_clear">Clear notification</string>
     <string name="notification_batch_empty">No delivered notifications.</string>
@@ -1333,13 +1337,5 @@
     <plurals name="notification_batch_summary_title">
         <item quantity="one">%1$d notification</item>
         <item quantity="other">%1$d notifications</item>
-    </plurals>
-    <plurals name="notification_batch_show_more">
-        <item quantity="one">Show %1$d more</item>
-        <item quantity="other">Show %1$d more</item>
-    </plurals>
-    <plurals name="notification_batch_pending">
-        <item quantity="one">%1$d more notification will show again at the next delivery.</item>
-        <item quantity="other">%1$d more notifications will show again at the next delivery.</item>
     </plurals>
 </resources>

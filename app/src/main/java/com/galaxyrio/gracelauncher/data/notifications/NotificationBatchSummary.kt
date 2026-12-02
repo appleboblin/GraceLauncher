@@ -27,8 +27,9 @@ internal object NotificationBatchSummary {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, ChannelId)
             .setSmallIcon(R.drawable.ms_notifications_unread)
-            .setContentTitle(context.resources.getQuantityString(R.plurals.notification_batch_summary_title, count, count))
-            .setContentText(appLabels.joinToString(", "))
+            .setContentTitle(context.getString(R.string.notification_batch_check))
+            .setContentText(listOf(context.resources.getQuantityString(R.plurals.notification_batch_summary_title, count, count),
+                appLabels.joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · "))
             .setContentIntent(open)
             .setAutoCancel(true)
             // An unread summary is updated in place; only a new summary alerts.

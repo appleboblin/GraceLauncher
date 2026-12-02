@@ -61,6 +61,15 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
                 SettingsActionItem(stringResource(R.string.notification_batch_access_required), null, 0, 1,
                     "notification_batch_access", leading = { LauncherIcon(LauncherSymbol.Notifications) }) { actions.requestMediaAccess() }
             }
+            item {
+                SettingsToggleItem(stringResource(R.string.notification_batch_summary_notification),
+                    stringResource(R.string.notification_batch_summary_notification_summary), settings.summaryNotification,
+                    0, 1, "notification_batch_summary_notification",
+                    leading = { LauncherIcon(LauncherSymbol.Notifications) }) { value ->
+                    update { it.copy(summaryNotification = value) }
+                    if (value) actions.requestPostNotifications()
+                }
+            }
             item { SettingsHeading(stringResource(R.string.notification_batch_times)) }
             val times = settings.deliveryMinutes
             if (times.isEmpty()) item {

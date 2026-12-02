@@ -58,6 +58,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
 
     private val held = linkedMapOf<String, Held>()
     private val content = AppNotificationStore()
+    /** Keys whose content is in memory (since this process started). */
+    private val contentKeys = mutableSetOf<String>()
     private var preferences: android.content.SharedPreferences? = null
     private var appContext: Context? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -93,6 +95,32 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     fun connected(active: List<StatusBarNotification>) {
         summaryShowing = active.any(::isSummary)
         sweep()
+    }
+
+    /**
+     * After a launcher restart the unread batch has no content in memory. Shorten the snooze of
+     * those notifications so the system re-posts them now; the re-post path reloads their content
+     * and holds them again (silently, as at a delivery time) instead of waiting for the next one.
+     */
+    fun reloadContent(snooze: (key: String, durationMillis: Long) -> Boolean) {
+        val time = now()
+        val missing = held.values.filter { it.delivered && !it.cleared && it.key !in contentKeys }
+        if (missing.isEmpty()) return
+        missing.forEach { entry ->
+            if (snooze(entry.key, ReloadDelay)) held[entry.key] = entry.copy(releaseAt = time + ReloadDelay)
+        }
+        save()
+        // The system never re-posts a snoozed notification that its app cancelled meanwhile (it
+        // still lists it as snoozed). Whatever has not come back shortly after the reload is gone.
+        val reloading = missing.map { it.key }.toSet()
+        handler.postDelayed({
+            val gone = held.keys.filter { it in reloading && it !in contentKeys }
+            if (gone.isNotEmpty()) {
+                gone.forEach { held.remove(it); content.removed(it) }
+                save(); publish()
+                if (state.value.count == 0) cancelSummary()
+            }
+        }, ReloadDelay + ReloadGrace)
     }
 
     /** Decides before any other work, so a snooze lands before the system's delayed alert. */
@@ -131,6 +159,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     /** After a successful snooze: keep the content in memory and settle the batch shortly. */
     fun held(sbn: StatusBarNotification) {
         content.posted(sbn)
+        contentKeys += sbn.key
         handler.removeCallbacks(settle)
         handler.postDelayed(settle, SettleDelay)
         publish()
@@ -191,7 +220,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         sweep()
         val context = appContext ?: return@Runnable
         val batch = state.value
-        if (batch.count == 0) {
+        if (batch.count == 0 || settings?.summaryNotification == false) {
             if (summaryShowing) cancelSummary()
         } else if (announceNew || summaryShowing) {
             NotificationBatchSummary.show(context, batch.count, batch.notifications.keys.map { appLabel(context, it) })
@@ -277,6 +306,9 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         const val RepostTolerance = 5_000L
         /** Re-posts for one delivery arrive within a second; announce once they settle. */
         const val SettleDelay = 2_000L
+        /** How soon the system re-posts notifications whose content is reloaded after a restart. */
+        const val ReloadDelay = 3_000L
+        const val ReloadGrace = 12_000L
         /** A held notification not re-posted this long after its delivery was cancelled by its app. */
         const val StaleAfter = 10 * 60_000L
     }

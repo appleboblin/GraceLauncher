@@ -424,8 +424,8 @@ fun HomeScreen(
                         grace == GraceWidget.Notifications -> Box(Modifier.fillMaxWidth().animateContentSize(
                             animationSpec = spring(dampingRatio = 1f, stiffness = 400f),
                         )) {
-                            com.galaxyrio.gracelauncher.ui.overlays.HomeNotificationBatch(uiState, actions,
-                                onShowAll = onOpenNotificationBatch, interactive = inputEnabled)
+                            com.galaxyrio.gracelauncher.ui.overlays.HomeNotificationBatch(uiState,
+                                onOpen = onOpenNotificationBatch, interactive = inputEnabled)
                         }
                         widget != null -> PopupWidgetItem(widget, selected = selectedWidget == entry.key,
                             enabled = inputEnabled, editable = !homeLayout.editingLocked, haptics = uiState.settings.allowHapticFeedback,

@@ -23,6 +23,8 @@ data class NotificationBatchingSettings(
     val allowedPackages: Set<String>? = null,
     /** Delivery times as minutes after midnight, sorted and distinct. */
     val deliveryMinutes: List<Int> = DefaultDeliveryMinutes,
+    /** Announce each delivered batch with one notification; off delivers silently to the home screen. */
+    val summaryNotification: Boolean = true,
 ) {
     fun normalized() = copy(deliveryMinutes = deliveryMinutes.filter { it in 0 until MinutesPerDay }.distinct().sorted())
 
@@ -30,6 +32,7 @@ data class NotificationBatchingSettings(
         JSONObject().put("enabled", value.enabled)
             .put("allowedPackages", value.allowedPackages?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
             .put("deliveryMinutes", JSONArray(value.deliveryMinutes))
+            .put("summaryNotification", value.summaryNotification)
             .toString()
     }
 
@@ -46,6 +49,7 @@ data class NotificationBatchingSettings(
                 deliveryMinutes = json.optJSONArray("deliveryMinutes")?.let { array ->
                     (0 until array.length()).map { array.optInt(it, -1) }
                 } ?: DefaultDeliveryMinutes,
+                summaryNotification = json.optBoolean("summaryNotification", true),
             ).normalized()
         }.getOrDefault(NotificationBatchingSettings())
     }
