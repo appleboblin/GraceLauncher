@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.media.session.MediaSession
 import android.os.Build
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import androidx.annotation.MainThread
 import com.galaxyrio.gracelauncher.data.notifications.appNotifications
 import com.galaxyrio.gracelauncher.data.notifications.AppNotificationRanking
@@ -76,10 +78,37 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
+        // EXPERIMENT: snooze before any other work, to see whether it cuts the alert short.
+        if (snoozeForBatchExperiment(sbn)) return
         mediaNotifications.posted(sbn)
         // Publish content and its ranking together, without a transient normal/silent flash.
         appNotifications.posted(sbn, appRanking(rankingMap))
     }
+    /**
+     * EXPERIMENT (not for merge): hold [BATCH_EXPERIMENT_PACKAGE] notifications for
+     * [BATCH_EXPERIMENT_DELAY_MS], then let the system re-post them once.
+     * Filter logcat with `adb logcat -s BatchExperiment`.
+     */
+    private fun snoozeForBatchExperiment(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName != BATCH_EXPERIMENT_PACKAGE || sbn.isOngoing) return false
+        // The system re-posts a snoozed notification when the snooze ends; let that one through.
+        if (batchExperimentReleased.remove(sbn.key)) {
+            Log.i(BATCH_EXPERIMENT_TAG, "released ${sbn.key}")
+            return false
+        }
+        val lag = System.currentTimeMillis() - sbn.postTime
+        val start = SystemClock.elapsedRealtime()
+        val snoozed = runCatching { snoozeNotification(sbn.key, BATCH_EXPERIMENT_DELAY_MS) }
+        if (snoozed.isFailure) {
+            Log.w(BATCH_EXPERIMENT_TAG, "snooze failed for ${sbn.key}", snoozed.exceptionOrNull())
+            return false
+        }
+        batchExperimentReleased += sbn.key
+        Log.i(BATCH_EXPERIMENT_TAG, "snoozed ${sbn.key} ~${lag}ms after post, " +
+            "${SystemClock.elapsedRealtime() - start}ms in call")
+        return true
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         mediaNotifications.removed(sbn.key)
         appNotifications.removed(sbn.key)
@@ -105,6 +134,11 @@ class MediaNotificationListener : NotificationListenerService() {
         super.onDestroy()
     }
 }
+
+private const val BATCH_EXPERIMENT_TAG = "BatchExperiment"
+private const val BATCH_EXPERIMENT_PACKAGE = "com.microsoft.office.outlook"
+private const val BATCH_EXPERIMENT_DELAY_MS = 2 * 60 * 1000L
+private val batchExperimentReleased = mutableSetOf<String>()
 
 @Suppress("DEPRECATION")
 private fun mediaNotificationRef(sbn: StatusBarNotification): MediaNotificationRef? = runCatching {
