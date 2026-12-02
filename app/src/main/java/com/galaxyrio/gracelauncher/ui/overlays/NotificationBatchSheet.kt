@@ -32,7 +32,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galaxyrio.gracelauncher.R
 import com.galaxyrio.gracelauncher.data.LauncherApp
+import com.galaxyrio.gracelauncher.data.PopupGesture
+import com.galaxyrio.gracelauncher.data.PopupGestureAction
 import com.galaxyrio.gracelauncher.data.notifications.AppNotification
+import com.galaxyrio.gracelauncher.data.notifications.NotificationActionResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.galaxyrio.gracelauncher.ui.LauncherActions
 import com.galaxyrio.gracelauncher.ui.LauncherUiState
 import com.galaxyrio.gracelauncher.ui.components.AppIcon
@@ -44,7 +49,8 @@ import java.util.Date
 
 /** The delivered notification batch, grouped by app. Opening or clearing an item reads it. */
 @Composable
-internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherActions, onClose: () -> Unit) {
+internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherActions,
+    onLaunchApp: (LauncherApp) -> Unit, onClose: () -> Unit) {
     val batch = uiState.notificationBatch
     // Opening the batch reads it: the summary notification goes away, the list stays.
     LaunchedEffect(Unit) { actions.notificationBatchSeen() }
@@ -55,7 +61,14 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
             if (batch.count > 0) TextButton(onClick = { actions.clearNotificationBatch(); onClose() },
                 Modifier.testTag("notification_batch_clear_all")) { Text(stringResource(R.string.notification_batch_clear_all)) }
         }
-        LazyColumn(Modifier.heightIn(max = panelWindowHeight() * 0.7f + bottomPadding),
+        // Notifications can arrive while the list is open (after a restart, they reload within
+        // seconds). Stay at the top instead of keeping the old first row in view.
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val firstKey = batch.notifications.keys.firstOrNull()
+        LaunchedEffect(firstKey, batch.count) {
+            if (listState.firstVisibleItemIndex <= 2) listState.scrollToItem(0)
+        }
+        LazyColumn(Modifier.heightIn(max = panelWindowHeight() * 0.7f + bottomPadding), state = listState,
             contentPadding = PaddingValues(bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (batch.count == 0) item {
                 Text(stringResource(R.string.notification_batch_empty), Modifier.padding(vertical = 8.dp),
@@ -63,14 +76,33 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
             }
             batch.notifications.forEach { (packageName, notifications) ->
                 val app = uiState.batchApp(packageName)
-                item(key = "app:$packageName") { BatchAppHeader(app, packageName, notifications.size) }
+                item(key = "app:$packageName") { BatchAppHeader(app, packageName) { app?.let(onLaunchApp) } }
                 items(notifications, key = AppNotification::key) { notification ->
-                    SwipeDismissContainer(notification.key, onDismiss = {
-                        actions.clearBatchNotification(notification.key); true
-                    }) {
-                        BatchNotificationRow(notification,
-                            onOpen = { if (actions.openBatchNotification(notification.key, notification.revision)) onClose() },
-                            onClear = { actions.clearBatchNotification(notification.key) })
+                    val open = { if (actions.openBatchNotification(notification.key, notification.revision)) onClose() }
+                    val clear = { actions.clearBatchNotification(notification.key); true }
+                    // The same row as the app popups ("title · time" and text), but quieter: no
+                    // action buttons or reply chips, and the app icon as styled by the icon
+                    // settings instead of the image the app attached to the notification.
+                    if (app != null) NotificationPopupItem(app,
+                        notification.copy(icon = null, actions = emptyList(), suggestedReplies = emptyList()),
+                        onOpen = open, onDismiss = clear,
+                        // Either swipe clears; no other popup gesture applies to a held notification.
+                        resolveGesture = { gesture ->
+                            if (gesture == PopupGesture.SwipeLeft || gesture == PopupGesture.SwipeRight)
+                                PopupGestureAction.DismissNotification else null
+                        },
+                        performGesture = { gesture ->
+                            (gesture == PopupGesture.SwipeLeft || gesture == PopupGesture.SwipeRight) && clear()
+                        },
+                        dismissResistance = uiState.settings.dismissResistance,
+                        dismissThresholdDp = uiState.settings.dismissThresholdDp,
+                        onAction = { action, text, choice ->
+                            actions.performBatchNotificationAction(notification.key, notification.revision, action.id, text, choice).also {
+                                if (it == NotificationActionResult.Sent && action.opensActivity) onClose()
+                            }
+                        })
+                    else SwipeDismissContainer(notification.key, onDismiss = clear) {
+                        BatchNotificationRow(notification, onOpen = open, onClear = { clear() })
                     }
                 }
             }
@@ -107,14 +139,16 @@ private fun LauncherUiState.batchApp(packageName: String): LauncherApp? = allApp
         it.folderId == null && it.shortcut == null
 }
 
+/** Matches the app popup header: the outbound icon and the app name, which opens the app. */
 @Composable
-private fun BatchAppHeader(app: LauncherApp?, packageName: String, count: Int) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (app != null) AppIcon(app, size = 24.dp) else LauncherIcon(LauncherSymbol.Notifications, Modifier.size(24.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(app?.label ?: packageName, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+private fun BatchAppHeader(app: LauncherApp?, packageName: String, onLaunch: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+        .clickable(enabled = app != null, role = Role.Button, onClick = onLaunch)
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LauncherIcon(LauncherSymbol.Outbound, Modifier.size(19.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(app?.label ?: packageName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
     }
 }
 

@@ -276,7 +276,8 @@ internal fun LauncherOverlays(
                         LauncherOverlay.CustomWidgetMenu -> HomeWidgetSheet(uiState, actions, onChange, custom = true)
                         is LauncherOverlay.Categories -> CategoryPicker(overlay.app, uiState, actions) { onChange(LauncherOverlay.AppDetails(overlay.app, fromAppList = overlay.fromAppList)) }
                         is LauncherOverlay.CategoryApps -> CategoryAppsSheet(overlay.name, uiState) { onChange(null); onLaunchApp(it) }
-                        LauncherOverlay.NotificationBatch -> NotificationBatchSheet(uiState, actions) { onChange(null) }
+                        LauncherOverlay.NotificationBatch -> NotificationBatchSheet(uiState, actions,
+                            onLaunchApp = { onChange(null); onLaunchApp(it) }) { onChange(null) }
                         LauncherOverlay.Agenda, LauncherOverlay.Settings, LauncherOverlay.Search, is LauncherOverlay.Shortcuts,
                         is LauncherOverlay.Homepage, is LauncherOverlay.IconDesigner, is LauncherOverlay.EditPopup,
                         is LauncherOverlay.Folder, is LauncherOverlay.FolderSettings, is LauncherOverlay.SettingsDestination -> Unit

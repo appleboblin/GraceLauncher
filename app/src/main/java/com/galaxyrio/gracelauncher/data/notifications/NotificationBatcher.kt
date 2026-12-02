@@ -184,6 +184,10 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         return opened
     }
 
+    /** Notification actions and replies, as in the app popups. The posting app decides what happens next. */
+    fun performAction(context: Context, key: String, revision: Long, actionId: String, reply: String?, fromChoice: Boolean) =
+        content.performAction(context, key, revision, actionId, reply, fromChoice)
+
     fun clear(key: String) {
         val entry = held[key] ?: return
         held[key] = entry.copy(cleared = true)

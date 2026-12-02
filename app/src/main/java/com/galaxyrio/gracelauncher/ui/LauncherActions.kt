@@ -111,6 +111,8 @@ data class LauncherActions(
     val requestMediaAccess: () -> Unit = {},
     val openBatchNotification: (String, Long) -> Boolean = { _, _ -> false },
     val clearBatchNotification: (String) -> Unit = {},
+    val performBatchNotificationAction: (String, Long, String, String?, Boolean) -> NotificationActionResult =
+        { _, _, _, _, _ -> NotificationActionResult.Unavailable },
     val clearNotificationBatch: () -> Unit = {},
     val notificationBatchSeen: () -> Unit = {},
     val setNotificationBatching: (Boolean) -> Unit = {},
