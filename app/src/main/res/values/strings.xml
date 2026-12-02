@@ -1326,10 +1326,17 @@
     <string name="notification_batch_title">Notifications</string>
     <string name="notification_batch_summary">Notification Summary</string>
     <string name="notification_batch_check">Check your notification summary</string>
+    <string name="notification_batch_waiting">Waiting notifications</string>
+    <string name="notification_batch_waiting_empty">Nothing is waiting for the next delivery.</string>
+    <string name="notification_batch_waiting_description">Held back until %1$s. Opening or swiping one marks it read.</string>
+    <plurals name="notification_batch_waiting_count">
+        <item quantity="one">%1$d held back for the next delivery</item>
+        <item quantity="other">%1$d held back for the next delivery</item>
+    </plurals>
     <string name="notification_batch_summary_notification">Summary notification</string>
     <string name="notification_batch_summary_notification_summary">Notify once when a batch is delivered. Off delivers silently to the home screen.</string>
-    <string name="notification_batch_clear_all">Clear all</string>
-    <string name="notification_batch_clear">Clear notification</string>
+    <string name="notification_batch_clear_all">Read all</string>
+    <string name="notification_batch_clear">Mark as read</string>
     <string name="notification_batch_empty">No delivered notifications.</string>
     <string name="notification_batch_next">Next delivery at %1$s</string>
     <string name="notification_batch_channel">Notification batches</string>

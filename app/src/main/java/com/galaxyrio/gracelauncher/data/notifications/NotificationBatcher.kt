@@ -28,6 +28,8 @@ data class NotificationBatchState(
     /** Delivered notifications whose content is not in memory yet (after a launcher restart). */
     val pendingContent: Int = 0,
     val nextDelivery: Long? = null,
+    /** Held notifications still waiting for their first delivery, by app. */
+    val waiting: Map<String, List<AppNotification>> = emptyMap(),
 ) {
     val count: Int get() = notifications.values.sumOf { it.size } + pendingContent
 }
@@ -149,9 +151,12 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val next = nextDelivery(Instant.ofEpochMilli(time), settings.deliveryMinutes) ?: return BatchDecision.Deliver
         // While the delivered batch has anything uncleared, new notifications join it straight away
         // (still held, silently). Once everything is cleared they wait for the next delivery time.
+        // An app updating a notification that is already in the unread batch (apps update their
+        // group summary with every new message) keeps it there instead of sending it back to wait.
+        val stillUnread = existing != null && existing.delivered && !existing.cleared
         held[sbn.key] = Held(sbn.key, sbn.packageName, sbn.groupKey,
             sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, next.toEpochMilli(),
-            delivered = hasUnreadBatch(), firstPosted = sbn.postTime)
+            delivered = stillUnread || hasUnreadBatch(), firstPosted = sbn.postTime)
         save()
         return BatchDecision.Hold(next.toEpochMilli() - time)
     }
@@ -183,10 +188,6 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         if (opened) clear(key)
         return opened
     }
-
-    /** Notification actions and replies, as in the app popups. The posting app decides what happens next. */
-    fun performAction(context: Context, key: String, revision: Long, actionId: String, reply: String?, fromChoice: Boolean) =
-        content.performAction(context, key, revision, actionId, reply, fromChoice)
 
     fun clear(key: String) {
         val entry = held[key] ?: return
@@ -233,8 +234,11 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         announceNew = false
     }
 
-    /** Opening the batch does not read it; only clearing does. */
-    private fun hasUnreadBatch() = held.values.any { it.delivered && !it.cleared && !it.groupSummary }
+    /**
+     * Opening the batch does not read it; only clearing does. Group summaries count too: when an
+     * app removes the individual notifications of a group, its summary is what the list shows.
+     */
+    private fun hasUnreadBatch() = held.values.any { it.delivered && !it.cleared }
 
     /** Held notifications that missed their re-post were cancelled by their app while snoozed. */
     private fun sweep() {
@@ -252,18 +256,22 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
 
     private fun publish() {
         val delivered = held.values.filter { it.delivered && !it.cleared }
-        val firstPosted = delivered.associate { it.key to it.firstPosted }
-        val shown = content.state.value.mapValues { (_, list) ->
-            list.mapNotNull { notification ->
-                firstPosted[notification.key]?.let { time ->
-                    if (time > 0) notification.copy(postedAt = time) else notification
-                }
-            }.sortedByDescending { it.postedAt }
-        }.filterValues { it.isNotEmpty() }
+        fun select(entries: List<Held>): Map<String, List<AppNotification>> {
+            val firstPosted = entries.associate { it.key to it.firstPosted }
+            return content.state.value.mapValues { (_, list) ->
+                list.mapNotNull { notification ->
+                    firstPosted[notification.key]?.let { time ->
+                        if (time > 0) notification.copy(postedAt = time) else notification
+                    }
+                }.sortedByDescending { it.postedAt }
+            }.filterValues { it.isNotEmpty() }
+        }
+        val shown = select(delivered)
+        val waiting = select(held.values.filter { !it.delivered && !it.cleared })
         val shownKeys = shown.values.flatten().map { it.key }.toSet()
         val missing = delivered.count { !it.groupSummary && it.key !in shownKeys }
         _state.value = NotificationBatchState(shown, missing,
-            held.values.filter { !it.cleared }.minOfOrNull { it.releaseAt })
+            held.values.filter { !it.cleared }.minOfOrNull { it.releaseAt }, waiting)
     }
 
     private fun save() {

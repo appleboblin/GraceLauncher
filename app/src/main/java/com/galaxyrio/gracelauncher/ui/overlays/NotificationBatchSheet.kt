@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,7 +36,6 @@ import com.galaxyrio.gracelauncher.data.LauncherApp
 import com.galaxyrio.gracelauncher.data.PopupGesture
 import com.galaxyrio.gracelauncher.data.PopupGestureAction
 import com.galaxyrio.gracelauncher.data.notifications.AppNotification
-import com.galaxyrio.gracelauncher.data.notifications.NotificationActionResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.galaxyrio.gracelauncher.ui.LauncherActions
@@ -74,35 +74,13 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
                 Text(stringResource(R.string.notification_batch_empty), Modifier.padding(vertical = 8.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            batch.notifications.forEach { (packageName, notifications) ->
-                val app = uiState.batchApp(packageName)
-                item(key = "app:$packageName") { BatchAppHeader(app, packageName) { app?.let(onLaunchApp) } }
-                items(notifications, key = AppNotification::key) { notification ->
-                    val open = { if (actions.openBatchNotification(notification.key, notification.revision)) onClose() }
-                    val clear = { actions.clearBatchNotification(notification.key); true }
-                    // The same row as the app popups ("title · time" and text), but quieter: no
-                    // action buttons or reply chips, and the app icon as styled by the icon
-                    // settings instead of the image the app attached to the notification.
-                    if (app != null) NotificationPopupItem(app,
-                        notification.copy(icon = null, actions = emptyList(), suggestedReplies = emptyList()),
-                        onOpen = open, onDismiss = clear,
-                        // Either swipe clears; no other popup gesture applies to a held notification.
-                        resolveGesture = { gesture ->
-                            if (gesture == PopupGesture.SwipeLeft || gesture == PopupGesture.SwipeRight)
-                                PopupGestureAction.DismissNotification else null
-                        },
-                        performGesture = { gesture ->
-                            (gesture == PopupGesture.SwipeLeft || gesture == PopupGesture.SwipeRight) && clear()
-                        },
-                        dismissResistance = uiState.settings.dismissResistance,
-                        dismissThresholdDp = uiState.settings.dismissThresholdDp,
-                        onAction = { action, text, choice ->
-                            actions.performBatchNotificationAction(notification.key, notification.revision, action.id, text, choice).also {
-                                if (it == NotificationActionResult.Sent && action.opensActivity) onClose()
-                            }
-                        })
-                    else SwipeDismissContainer(notification.key, onDismiss = clear) {
-                        BatchNotificationRow(notification, onOpen = open, onClear = { clear() })
+            batchNotificationItems(batch.notifications, uiState, actions, onLaunchApp, onOpened = onClose)
+            // "Read all" also at the end, so a long list doesn't need scrolling back up.
+            if (batch.count > 0) item(key = "read_all_bottom") {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { actions.clearNotificationBatch(); onClose() },
+                        Modifier.testTag("notification_batch_read_all_bottom")) {
+                        Text(stringResource(R.string.notification_batch_clear_all))
                     }
                 }
             }
@@ -111,6 +89,37 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
                     Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
             } }
+        }
+    }
+}
+
+/**
+ * Held notifications grouped by app, drawn like the app popups ("title · time" and text) but
+ * quieter: no action buttons or reply chips, and the app icon as styled by the icon settings
+ * instead of the image the app attached. Tapping opens one and marks only it read; either swipe
+ * marks it read without opening.
+ */
+internal fun LazyListScope.batchNotificationItems(
+    groups: Map<String, List<AppNotification>>, uiState: LauncherUiState, actions: LauncherActions,
+    onLaunchApp: (LauncherApp) -> Unit, onOpened: () -> Unit,
+) {
+    groups.forEach { (packageName, notifications) ->
+        val app = uiState.batchApp(packageName)
+        item(key = "app:$packageName") { BatchAppHeader(app, packageName) { app?.let(onLaunchApp) } }
+        items(notifications, key = AppNotification::key) { notification ->
+            val open = { if (actions.openBatchNotification(notification.key, notification.revision)) onOpened() }
+            val clear = { actions.clearBatchNotification(notification.key); true }
+            val swipe = { gesture: PopupGesture -> gesture == PopupGesture.SwipeLeft || gesture == PopupGesture.SwipeRight }
+            if (app != null) NotificationPopupItem(app,
+                notification.copy(icon = null, actions = emptyList(), suggestedReplies = emptyList()),
+                onOpen = open, onDismiss = clear,
+                resolveGesture = { if (swipe(it)) PopupGestureAction.DismissNotification else null },
+                performGesture = { swipe(it) && clear() },
+                dismissResistance = uiState.settings.dismissResistance,
+                dismissThresholdDp = uiState.settings.dismissThresholdDp)
+            else SwipeDismissContainer(notification.key, onDismiss = clear) {
+                BatchNotificationRow(notification, onOpen = open, onClear = { clear() })
+            }
         }
     }
 }

@@ -30,13 +30,14 @@ import com.galaxyrio.gracelauncher.ui.LauncherUiState
 import com.galaxyrio.gracelauncher.ui.components.AppSelectionList
 import com.galaxyrio.gracelauncher.ui.components.LauncherIcon
 import com.galaxyrio.gracelauncher.ui.components.LauncherSymbol
+import com.galaxyrio.gracelauncher.ui.overlays.batchNotificationItems
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
 internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit,
-    onChooseApps: () -> Unit) {
+    onChooseApps: () -> Unit, onViewWaiting: () -> Unit) {
     val settings = state.settings.notificationBatching
     var addingTime by rememberSaveable { mutableStateOf(false) }
     fun update(change: (NotificationBatchingSettings) -> NotificationBatchingSettings) = actions.updateSettings {
@@ -69,6 +70,13 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
                     update { it.copy(summaryNotification = value) }
                     if (value) actions.requestPostNotifications()
                 }
+            }
+            item {
+                val waiting = state.notificationBatch.waiting.values.sumOf { it.size }
+                SettingsActionItem(stringResource(R.string.notification_batch_waiting),
+                    pluralStringResource(R.plurals.notification_batch_waiting_count, waiting, waiting),
+                    0, 1, "notification_batch_waiting", leading = { LauncherIcon(LauncherSymbol.Hourglass) },
+                    onClick = onViewWaiting)
             }
             item { SettingsHeading(stringResource(R.string.notification_batch_times)) }
             val times = settings.deliveryMinutes
@@ -113,6 +121,26 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
                     addingTime = false
                 }) { Text(stringResource(R.string.done)) }
             }, dismissButton = { TextButton(onClick = { addingTime = false }) { Text(stringResource(R.string.settings_cancel)) } })
+    }
+}
+
+/** Notifications held back for their first delivery. Opening or swiping one marks it read. */
+@Composable
+internal fun NotificationBatchingWaitingScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit) {
+    val waiting = state.notificationBatch.waiting
+    SettingsScaffold(stringResource(R.string.notification_batch_waiting), "notification_batch_waiting_list", onBack) { padding ->
+        SettingsList(padding) {
+            item {
+                val next = state.notificationBatch.nextDelivery
+                Text(if (waiting.isEmpty()) stringResource(R.string.notification_batch_waiting_empty)
+                    else stringResource(R.string.notification_batch_waiting_description,
+                        next?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it)) }.orEmpty()),
+                    Modifier.padding(horizontal = 8.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            batchNotificationItems(waiting, state, actions,
+                onLaunchApp = { app -> actions.launchAppAt?.invoke(app, androidx.compose.ui.geometry.Rect.Zero) },
+                onOpened = {})
+        }
     }
 }
 

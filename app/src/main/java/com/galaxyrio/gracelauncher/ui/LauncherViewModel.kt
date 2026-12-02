@@ -1487,8 +1487,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openBatchNotification(key: String, revision: Long): Boolean = notificationBatcher.open(getApplication(), key, revision)
     fun clearBatchNotification(key: String) = notificationBatcher.clear(key)
-    fun performBatchNotificationAction(key: String, revision: Long, actionId: String, reply: String?, fromChoice: Boolean) =
-        notificationBatcher.performAction(getApplication(), key, revision, actionId, reply, fromChoice)
     fun clearNotificationBatch() = notificationBatcher.clearAll()
     fun notificationBatchSeen() = notificationBatcher.seen()
     fun requestNotificationBatch() { _notificationBatchRequested.value = true }

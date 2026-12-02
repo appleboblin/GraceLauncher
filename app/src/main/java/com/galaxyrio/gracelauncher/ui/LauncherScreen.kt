@@ -462,7 +462,6 @@ fun LauncherRoute(
             }
         },
         clearBatchNotification = viewModel::clearBatchNotification,
-        performBatchNotificationAction = viewModel::performBatchNotificationAction,
         clearNotificationBatch = viewModel::clearNotificationBatch,
         notificationBatchSeen = viewModel::notificationBatchSeen,
         setNotificationBatching = viewModel::setNotificationBatching,
