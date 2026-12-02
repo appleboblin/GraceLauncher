@@ -82,6 +82,11 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             }
         }
         content.connected(emptyList(), context = context) { key -> clear(key); true }
+        // Notifications waiting for a delivery time join a batch that is still unread.
+        if (hasUnreadBatch()) {
+            held.replaceAll { _, entry -> if (!entry.delivered && !entry.cleared) entry.copy(delivered = true) else entry }
+            save()
+        }
         publish()
     }
 
@@ -114,9 +119,11 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         }
         if (!shouldHold(candidate(sbn), settings)) return BatchDecision.Deliver
         val next = nextDelivery(Instant.ofEpochMilli(time), settings.deliveryMinutes) ?: return BatchDecision.Deliver
-        // An update to an already delivered notification joins the next batch again.
+        // While the delivered batch has anything uncleared, new notifications join it straight away
+        // (still held, silently). Once everything is cleared they wait for the next delivery time.
         held[sbn.key] = Held(sbn.key, sbn.packageName, sbn.groupKey,
-            sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, next.toEpochMilli(), firstPosted = sbn.postTime)
+            sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, next.toEpochMilli(),
+            delivered = hasUnreadBatch(), firstPosted = sbn.postTime)
         save()
         return BatchDecision.Hold(next.toEpochMilli() - time)
     }
@@ -192,6 +199,9 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         }
         announceNew = false
     }
+
+    /** Opening the batch does not read it; only clearing does. */
+    private fun hasUnreadBatch() = held.values.any { it.delivered && !it.cleared && !it.groupSummary }
 
     /** Held notifications that missed their re-post were cancelled by their app while snoozed. */
     private fun sweep() {

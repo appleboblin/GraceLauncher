@@ -72,12 +72,14 @@ private fun graceWidgetLabel(widget: GraceWidget): String = stringResource(when 
     GraceWidget.ClockCalendar -> R.string.settings_clock_style
     GraceWidget.Media -> R.string.settings_media_player
     GraceWidget.Baseline -> R.string.grace_widget_baseline
+    GraceWidget.Notifications -> R.string.notification_batch_title
 })
 
 private fun GraceWidget.symbol() = when (this) {
     GraceWidget.ClockCalendar -> LauncherSymbol.Clock
     GraceWidget.Media -> LauncherSymbol.Music
     GraceWidget.Baseline -> LauncherSymbol.Move
+    GraceWidget.Notifications -> LauncherSymbol.Notifications
 }
 private data class SelectionOption(val entry: SelectionEntry, val checked: Boolean, val enabled: Boolean)
 
@@ -139,9 +141,13 @@ internal fun HomepageEditorScreen(uiState: LauncherUiState, actions: LauncherAct
         BackHandler { choosingGraceWidgets = false }
         SettingsScaffold(stringResource(R.string.grace_widgets_title), "homepage_grace_widgets", { choosingGraceWidgets = false }) { padding ->
             SettingsList(padding) {
-                items(GraceWidget.entries, key = { it.key }) { grace ->
-                    SettingsToggleItem(graceWidgetLabel(grace), null, grace.enabled(uiState.settings), grace.ordinal,
-                        GraceWidget.entries.size, "favorites_${grace.key}", leading = { LauncherIcon(grace.symbol()) }) { checked ->
+                // The notification block exists only while notification batching is on.
+                val graceWidgets = GraceWidget.entries.filter {
+                    it != GraceWidget.Notifications || uiState.settings.notificationBatching.enabled
+                }
+                items(graceWidgets, key = { it.key }) { grace ->
+                    SettingsToggleItem(graceWidgetLabel(grace), null, grace.enabled(uiState.settings), graceWidgets.indexOf(grace),
+                        graceWidgets.size, "favorites_${grace.key}", leading = { LauncherIcon(grace.symbol()) }) { checked ->
                         actions.updateSettings { grace.setEnabled(it, checked) }
                     }
                 }

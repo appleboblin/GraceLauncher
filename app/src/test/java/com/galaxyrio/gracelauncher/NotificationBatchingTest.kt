@@ -82,6 +82,18 @@ class NotificationBatchingTest {
         assertFalse(shouldHold(candidate(hasText = false), enabled))
     }
 
+    @Test fun notificationBlockStartsDirectlyAboveFavorites() {
+        val key = "grace:notifications"
+        assertEquals(listOf("grace:clock-calendar", "widget:4", key, "app/a", "app/b"),
+            com.galaxyrio.gracelauncher.data.placeNotificationsBeforeFavorites(
+                listOf("grace:clock-calendar", "widget:4", "app/a", "app/b")))
+        // Without favorites it goes last; once placed (or moved by the user) it stays put.
+        assertEquals(listOf("grace:media", key),
+            com.galaxyrio.gracelauncher.data.placeNotificationsBeforeFavorites(listOf("grace:media")))
+        assertEquals(listOf("app/a", key, "grace:media"),
+            com.galaxyrio.gracelauncher.data.placeNotificationsBeforeFavorites(listOf("app/a", key, "grace:media")))
+    }
+
     @Test fun deliveryTimesAreNormalized() {
         assertEquals(listOf(60, 600), NotificationBatchingSettings(deliveryMinutes = listOf(600, 60, 600, 1440, -1)).normalized().deliveryMinutes)
     }

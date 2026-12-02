@@ -62,8 +62,7 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             batch.notifications.forEach { (packageName, notifications) ->
-                val app = uiState.allApps.firstOrNull { it.packageName == packageName && !it.isWorkProfile &&
-                    !it.isPrivateSpace && !it.isCloneProfile && it.folderId == null && it.shortcut == null }
+                val app = uiState.batchApp(packageName)
                 item(key = "app:$packageName") { BatchAppHeader(app, packageName, notifications.size) }
                 items(notifications, key = AppNotification::key) { notification ->
                     SwipeDismissContainer(notification.key, onDismiss = {
@@ -89,16 +88,65 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
     }
 }
 
-/** A "3 notifications" pill on the home screen while a delivered batch has unread items. */
+/**
+ * The unread batch as a home screen block: the newest few notifications with their app icons,
+ * clear and clear-all, and the full sheet behind "show all". Empty when nothing is unread.
+ */
 @Composable
-internal fun NotificationBatchIndicator(count: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    androidx.compose.material3.FilledTonalButton(onClick = onClick, modifier.testTag("notification_batch_indicator"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-        LauncherIcon(LauncherSymbol.Notifications, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(pluralStringResource(R.plurals.notification_batch_summary_title, count, count),
-            style = MaterialTheme.typography.labelLarge)
+internal fun HomeNotificationBatch(uiState: LauncherUiState, actions: LauncherActions, onShowAll: () -> Unit,
+    modifier: Modifier = Modifier, interactive: Boolean = true) {
+    val batch = uiState.notificationBatch
+    if (batch.count == 0) return
+    val newest = batch.notifications.values.flatten().sortedByDescending { it.postedAt }
+    val shown = newest.take(HomeBatchRows)
+    androidx.compose.material3.Surface(modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("home_notification_batch"),
+        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f)) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LauncherIcon(LauncherSymbol.Notifications, Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(pluralStringResource(R.plurals.notification_batch_summary_title, batch.count, batch.count),
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = actions.clearNotificationBatch, enabled = interactive,
+                    modifier = Modifier.testTag("home_notification_batch_clear_all")) {
+                    Text(stringResource(R.string.notification_batch_clear_all))
+                }
+            }
+            shown.forEach { notification ->
+                val app = uiState.batchApp(notification.packageName)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .clickable(enabled = interactive && notification.canOpen, role = Role.Button) {
+                        actions.openBatchNotification(notification.key, notification.revision)
+                    }.padding(vertical = 6.dp).testTag("home_notification_batch_item"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (app != null) AppIcon(app, size = 28.dp) else LauncherIcon(LauncherSymbol.Notifications, Modifier.size(28.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(notification.title.ifBlank { app?.label.orEmpty() }, style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (notification.text.isNotBlank()) Text(notification.text, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    val clearLabel = stringResource(R.string.notification_batch_clear)
+                    TextButton(onClick = { actions.clearBatchNotification(notification.key) }, enabled = interactive,
+                        modifier = Modifier.semantics { contentDescription = clearLabel }) { Text("✕") }
+                }
+            }
+            val hidden = batch.count - shown.size
+            if (hidden > 0) TextButton(onClick = onShowAll, enabled = interactive,
+                modifier = Modifier.testTag("home_notification_batch_show_all")) {
+                Text(pluralStringResource(R.plurals.notification_batch_show_more, hidden, hidden))
+            }
+        }
     }
+}
+
+private const val HomeBatchRows = 3
+
+/** The personal-profile app entry for a package, for its icon and name. */
+private fun LauncherUiState.batchApp(packageName: String): LauncherApp? = allApps.firstOrNull {
+    it.packageName == packageName && !it.isWorkProfile && !it.isPrivateSpace && !it.isCloneProfile &&
+        it.folderId == null && it.shortcut == null
 }
 
 @Composable

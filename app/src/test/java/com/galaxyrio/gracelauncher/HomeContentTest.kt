@@ -26,7 +26,8 @@ class HomeContentTest {
 
     @Test fun graceMembershipAndBannersUseTheSameFlagsAndReenableAtTop() {
         var settings = LauncherSettings(homeLayout = HomeLayout(homeOrder = listOf("app:a", baseline, clockCalendar, media)))
-        for (widget in GraceWidget.entries) {
+        // The notification block follows notification batching and re-enables above the favorites instead.
+        for (widget in GraceWidget.entries - GraceWidget.Notifications) {
             val disabled = synchronizeGraceWidgetOrder(settings, widget.setEnabled(settings, false))
             assertFalse(widget.enabled(disabled))
             assertFalse(orderedHomeItems(disabled, listOf("app:a"), emptyList()).any { it.key == widget.key })
@@ -34,6 +35,23 @@ class HomeContentTest {
             assertTrue(widget.enabled(settings))
             assertEquals(widget.key, orderedHomeItems(settings, listOf("app:a"), emptyList()).first().key)
         }
+    }
+
+    @Test fun notificationBlockNeedsBatchingAndReenablesAboveFavorites() {
+        val notifications = GraceWidget.Notifications
+        val order = listOf(clockCalendar, "app:a", media)
+        val off = LauncherSettings(homeLayout = HomeLayout(homeOrder = order))
+        assertFalse(notifications.enabled(off))
+        assertFalse(orderedHomeItems(off, listOf("app:a"), emptyList()).any { it.key == notifications.key })
+        val batching = off.copy(notificationBatching =
+            com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings(enabled = true))
+        val on = synchronizeGraceWidgetOrder(off, batching)
+        assertTrue(notifications.enabled(on))
+        assertEquals(listOf(clockCalendar, notifications.key, "app:a", media, baseline),
+            orderedHomeItems(on, listOf("app:a"), emptyList()).map { it.key })
+        val hidden = synchronizeGraceWidgetOrder(on, notifications.setEnabled(on, false))
+        assertFalse(notifications.enabled(hidden))
+        assertTrue(synchronizeGraceWidgetOrder(hidden, notifications.setEnabled(hidden, true)).let(notifications::enabled))
     }
 
     @Test fun oldClockAndCalendarSlotsCollapseAtTheFirstOccurrence() {

@@ -1334,6 +1334,10 @@
         <item quantity="one">%1$d notification</item>
         <item quantity="other">%1$d notifications</item>
     </plurals>
+    <plurals name="notification_batch_show_more">
+        <item quantity="one">Show %1$d more</item>
+        <item quantity="other">Show %1$d more</item>
+    </plurals>
     <plurals name="notification_batch_pending">
         <item quantity="one">%1$d more notification will show again at the next delivery.</item>
         <item quantity="other">%1$d more notifications will show again at the next delivery.</item>

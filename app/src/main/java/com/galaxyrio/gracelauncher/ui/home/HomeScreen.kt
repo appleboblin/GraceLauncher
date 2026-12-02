@@ -163,6 +163,7 @@ fun HomeScreen(
     onWeatherClick: () -> Unit = {},
     onCalendarClick: () -> Unit = onDateClick,
     onCalendarLongClick: (() -> Unit)? = null,
+    onOpenNotificationBatch: () -> Unit = {},
 ) {
     val now by rememberHomeTime()
     val headphones by rememberHeadphonesConnected()
@@ -418,6 +419,13 @@ fun HomeScreen(
                                 dismissResistance = uiState.settings.dismissResistance,
                                 dismissThresholdDp = uiState.settings.dismissThresholdDp,
                                 onDismiss = if (uiState.settings.mediaAlwaysVisible) null else onDismissMedia)
+                        }
+                        // Like media, keep the slot while empty so its height animates to zero.
+                        grace == GraceWidget.Notifications -> Box(Modifier.fillMaxWidth().animateContentSize(
+                            animationSpec = spring(dampingRatio = 1f, stiffness = 400f),
+                        )) {
+                            com.galaxyrio.gracelauncher.ui.overlays.HomeNotificationBatch(uiState, actions,
+                                onShowAll = onOpenNotificationBatch, interactive = inputEnabled)
                         }
                         widget != null -> PopupWidgetItem(widget, selected = selectedWidget == entry.key,
                             enabled = inputEnabled, editable = !homeLayout.editingLocked, haptics = uiState.settings.allowHapticFeedback,

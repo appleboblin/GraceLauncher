@@ -145,7 +145,6 @@ import com.galaxyrio.gracelauncher.ui.settings.LocalSettingsSystemBarBackground
 import com.galaxyrio.gracelauncher.ui.settings.SettingsSystemBarBackground
 import com.galaxyrio.gracelauncher.ui.theme.LocalWallpaperFontColor
 import com.galaxyrio.gracelauncher.ui.overlays.LauncherOverlay
-import com.galaxyrio.gracelauncher.ui.overlays.NotificationBatchIndicator
 import kotlinx.coroutines.CompletableDeferred
 import com.galaxyrio.gracelauncher.ui.overlays.DismissNotificationsDialog
 import com.galaxyrio.gracelauncher.ui.overlays.LauncherOverlays
@@ -1319,7 +1318,6 @@ internal fun LauncherScreen(
                 .then(if (drawerTransition != null) Modifier.background(homeScrim) else Modifier),
           ) { page ->
            if (page == 0 && (homeEnabled || editingHome)) {
-            Box(Modifier.fillMaxSize()) {
             HomeScreen(
                 uiState = uiState,
                 topSpace = homeTop,
@@ -1356,16 +1354,9 @@ internal fun LauncherScreen(
                 onFolderDragEnd = endFolderDrag,
                 onMediaCommand = actions.controlMedia,
                 onDismissMedia = actions.dismissMedia,
+                onOpenNotificationBatch = { overlay = LauncherOverlay.NotificationBatch },
                 modifier = Modifier.fillMaxSize(),
             )
-            val batchCount = uiState.notificationBatch.count
-            if (batchCount > 0 && !editingHome) {
-                NotificationBatchIndicator(batchCount,
-                    Modifier.align(Alignment.TopCenter).padding(top = statusBarHeight + 8.dp)) {
-                    overlay = LauncherOverlay.NotificationBatch
-                }
-            }
-            }
            } else if (page != 0) {
             CompositionLocalProvider(LocalHomeAnimationTarget provides false) {
             WidgetScreen(uiState, actions, statusBarHeight, bottomInset, editingWidgetScreen,
