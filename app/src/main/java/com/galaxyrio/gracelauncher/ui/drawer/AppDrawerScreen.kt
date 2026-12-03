@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -51,6 +48,7 @@ import com.galaxyrio.gracelauncher.ui.components.LauncherLayout
 import com.galaxyrio.gracelauncher.ui.components.LocalListAppearance
 import com.galaxyrio.gracelauncher.ui.components.horizontalPadding
 import com.galaxyrio.gracelauncher.ui.components.appListEndPadding
+import com.galaxyrio.gracelauncher.ui.components.stableBottomInset
 import com.galaxyrio.gracelauncher.ui.components.stableStatusBarInset
 import com.galaxyrio.gracelauncher.ui.theme.LocalLauncherAppearance
 import com.galaxyrio.gracelauncher.ui.settings.categoryLabel
@@ -87,7 +85,7 @@ fun AppDrawerScreen(
     val appearance = LocalLauncherAppearance.current
     val listAppearance = LocalListAppearance.current
     val density = LocalDensity.current
-    val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    val bottomInset = stableBottomInset()
     val safeTop = with(density) { (stableStatusBarInset() + 12.dp)
         .coerceAtLeast(LauncherLayout.TopFadeHeight).roundToPx() }
     val currentModel by rememberUpdatedState(model)

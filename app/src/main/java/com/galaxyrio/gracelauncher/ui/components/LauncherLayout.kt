@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -69,6 +70,18 @@ internal fun stableStatusBarInset(): Dp {
     val density = LocalDensity.current
     return with(density) {
         maxOf(WindowInsets.statusBarsIgnoringVisibility.getTop(density), WindowInsets.displayCutout.getTop(density)).toDp()
+    }
+}
+
+/**
+ * Bottom inset for pages behind search. Unlike safeDrawing it excludes the keyboard, which would
+ * otherwise move the home content while search is open and make it jump back when search closes.
+ */
+@Composable
+internal fun stableBottomInset(): Dp {
+    val density = LocalDensity.current
+    return with(density) {
+        maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.displayCutout.getBottom(density)).toDp()
     }
 }
 
