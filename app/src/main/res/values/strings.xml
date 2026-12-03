@@ -380,6 +380,8 @@
     <string name="popup_notification_progress">Progress notifications</string>
     <string name="notification_wider_details">Wider notification details</string>
     <string name="notification_center_icons">Center icons vertically</string>
+    <string name="notification_icon_style">Notification icons</string>
+    <string name="notification_icon_style_follow">Follow Icon designer</string>
     <string name="notification_absolute_time">Show absolute notification time</string>
     <string name="notification_show_popup_button">Show pop-up button</string>
     <string name="notification_compact_arrow">Use a compact arrow</string>

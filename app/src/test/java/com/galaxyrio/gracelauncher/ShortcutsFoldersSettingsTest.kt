@@ -1,6 +1,7 @@
 package com.galaxyrio.gracelauncher
 
 import com.galaxyrio.gracelauncher.data.NotificationDisplay
+import com.galaxyrio.gracelauncher.data.NotificationIconStyle
 import com.galaxyrio.gracelauncher.data.PopupGestureAction
 import com.galaxyrio.gracelauncher.data.PopupGestureActions
 import com.galaxyrio.gracelauncher.data.ShortcutsFoldersSettings
@@ -26,6 +27,15 @@ class ShortcutsFoldersSettingsTest {
         listOf(false, true).forEach { expanded ->
             assertFalse(settings.showsNotification(silent = true, expanded))
             assertTrue(settings.showsNotification(silent = false, expanded))
+        }
+    }
+
+    @Test fun notificationIconStyleDefaultsToFollowAndRoundTrips() {
+        assertEquals(NotificationIconStyle.Follow, ShortcutsFoldersSettings().notificationIconStyle)
+        assertEquals(NotificationIconStyle.Follow, ShortcutsFoldersSettings.decode("{}").notificationIconStyle)
+        NotificationIconStyle.entries.forEach { style ->
+            assertEquals(style, ShortcutsFoldersSettings.decode(
+                ShortcutsFoldersSettings(notificationIconStyle = style).encode()).notificationIconStyle)
         }
     }
 

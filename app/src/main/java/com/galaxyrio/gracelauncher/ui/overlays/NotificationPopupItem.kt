@@ -37,7 +37,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galaxyrio.gracelauncher.R
+import com.galaxyrio.gracelauncher.data.IconDisplayStyle
 import com.galaxyrio.gracelauncher.data.LauncherApp
+import com.galaxyrio.gracelauncher.data.NotificationIconStyle
 import com.galaxyrio.gracelauncher.data.PopupGesture
 import com.galaxyrio.gracelauncher.data.PopupGestureAction
 import com.galaxyrio.gracelauncher.data.notifications.*
@@ -46,6 +48,8 @@ import com.galaxyrio.gracelauncher.ui.components.AppIcon
 import com.galaxyrio.gracelauncher.ui.components.CardSwipeAction
 import com.galaxyrio.gracelauncher.ui.components.SwipeDismissContainer
 import com.galaxyrio.gracelauncher.ui.components.notificationTime
+import com.galaxyrio.gracelauncher.ui.theme.LocalLauncherAppearance
+import com.galaxyrio.gracelauncher.ui.theme.effectiveDisplay
 import com.galaxyrio.gracelauncher.ui.theme.FontShadowText as Text
 import kotlinx.coroutines.launch
 
@@ -67,6 +71,14 @@ internal fun NotificationPopupItem(
     val scope = rememberCoroutineScope()
     val display = remember(notification, settings.reduceRepeatedSenders) { notification.forDisplay(settings.reduceRepeatedSenders) }
     val icon = rememberNotificationImage(notification.icon)
+    // Null hides the leading icon; dot settings (shape, color) always come from the Icon designer.
+    val designerDisplay = app.effectiveDisplay(LocalLauncherAppearance.current)
+    val iconDisplay = when (settings.notificationIconStyle) {
+        NotificationIconStyle.Follow -> designerDisplay
+        NotificationIconStyle.Full -> designerDisplay.copy(style = IconDisplayStyle.Full)
+        NotificationIconStyle.Dot -> designerDisplay.copy(style = IconDisplayStyle.Dot)
+        NotificationIconStyle.Hidden -> null
+    }?.takeUnless { it.style == IconDisplayStyle.Hidden }
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -131,9 +143,13 @@ internal fun NotificationPopupItem(
                 onClick = { if (notification.canOpen) onOpen() },
                 onDoubleClick = if (doubleTap) ({ scope.launch { performGesture(PopupGesture.DoubleTap) } }) else null)) {
                 Row(verticalAlignment = if (wide) Alignment.CenterVertically else Alignment.Top) {
-                    if (icon != null) Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                    else AppIcon(app, size = 36.dp)
-                    Spacer(Modifier.width(22.dp))
+                    if (iconDisplay != null) {
+                        // Sender avatars are content, so only the full style keeps them.
+                        if (icon != null && iconDisplay.style == IconDisplayStyle.Full)
+                            Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        else AppIcon(app, size = 36.dp, display = iconDisplay)
+                        Spacer(Modifier.width(22.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         Text("${header(app, display, settings.reduceRepeatedSenders)} · ${notificationTime(notification.postedAt)}",
                             style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -149,7 +165,7 @@ internal fun NotificationPopupItem(
                     NotificationBody(display)
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 58.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = if (wide || iconDisplay == null) 0.dp else 58.dp)) {
                 if (settings.notificationProgress) notification.progress?.let {
                     Spacer(Modifier.height(8.dp))
                     NotificationProgressIndicator(it)
