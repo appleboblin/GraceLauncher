@@ -1,0 +1,219 @@
+package com.galaxyrio.gracelauncher.data
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import com.galaxyrio.gracelauncher.MainActivity
+import com.galaxyrio.gracelauncher.R
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+
+/** Reminds about time spent in the selected apps. Never blocks or closes them. */
+data class UsageBreakerSettings(
+    val enabled: Boolean = false,
+    val packages: Set<String> = emptySet(),
+    /** Minutes of screen time per app and day that trigger a reminder, sorted and distinct. */
+    val minutes: List<Int> = DefaultUsageBreakerMinutes,
+) {
+    fun normalized() = copy(minutes = minutes.filter { it in UsageBreakerMinuteRange }.distinct().sorted())
+
+    internal fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("packages", JSONArray(packages.sorted()))
+        .put("minutes", JSONArray(normalized().minutes))
+
+    companion object {
+        internal fun fromJson(json: JSONObject?): UsageBreakerSettings {
+            val packages = json?.optJSONArray("packages") ?: JSONArray()
+            val minutes = json?.optJSONArray("minutes")
+            return UsageBreakerSettings(json?.optBoolean("enabled", false) == true,
+                (0 until packages.length()).map(packages::optString).filter(String::isNotEmpty).toSet(),
+                if (minutes == null) DefaultUsageBreakerMinutes else (0 until minutes.length()).map { minutes.optInt(it) }).normalized()
+        }
+    }
+}
+
+/** Increasingly far apart, so heavy use does not become a stream of notifications. */
+internal val DefaultUsageBreakerMinutes = listOf(5, 10, 20, 30, 45, 60, 90, 120, 180, 240)
+internal val UsageBreakerMinuteRange = 1..12 * 60
+
+internal data class UsageReminder(val packageName: String, val minutes: Int)
+
+/** Reminders already shown today, by package. Outlives settings changes, so editing does not repeat them. */
+internal class UsageBreakerHistory {
+    var day = 0L
+        private set
+    /** Whether this process may have shown reminders before it was restarted. */
+    var restarted = true
+    val reminded = mutableMapOf<String, Int>()
+
+    fun startDay(start: Long) {
+        if (day == start) return
+        day = start
+        reminded.clear()
+    }
+}
+
+/** Pure event reducer: total foreground time of each selected package since [dayStart]. */
+internal class UsageBreakerTracker(
+    private val packages: Set<String>,
+    private val minutes: List<Int> = DefaultUsageBreakerMinutes,
+    val dayStart: Long = 0L,
+    private val reminded: MutableMap<String, Int> = mutableMapOf(),
+) {
+    private val totals = mutableMapOf<String, Long>()
+    private var current: String? = null
+    private var activity: String? = null
+    private var since = 0L
+
+    fun resume(pkg: String, activityName: String, time: Long) {
+        if (pkg != current) {
+            stop(time)
+            if (pkg !in packages) return
+            current = pkg
+            since = time
+        }
+        activity = activityName
+    }
+
+    fun pause(pkg: String, activityName: String, time: Long) {
+        // Moving between two activities of one app may report the old one last.
+        if (pkg == current && activityName == activity) stop(time)
+    }
+
+    fun stop(time: Long) {
+        val pkg = current ?: return
+        totals[pkg] = used(pkg, time)
+        current = null
+    }
+
+    /** The newest reminder reached by the app in use, once. */
+    fun due(now: Long): UsageReminder? {
+        val pkg = current ?: return null
+        val reached = reached(used(pkg, now))
+        if (reached <= (reminded[pkg] ?: 0)) return null
+        reminded[pkg] = reached
+        return UsageReminder(pkg, reached)
+    }
+
+    /** After a restart, do not repeat reminders that were already reached. */
+    fun skipReached(now: Long) {
+        (totals.keys + listOfNotNull(current)).forEach { reminded[it] = reached(used(it, now)) }
+    }
+
+    /** Time left until the app in use reaches its next reminder. */
+    fun untilNext(now: Long): Long? {
+        val used = used(current ?: return null, now)
+        return minutes.map { it * 60_000L }.firstOrNull { it > used }?.minus(used)
+    }
+
+    private fun used(pkg: String, now: Long): Long =
+        (totals[pkg] ?: 0L) + if (pkg == current) (now - maxOf(since, dayStart)).coerceAtLeast(0) else 0L
+    private fun reached(used: Long) = minutes.lastOrNull { it * 60_000L <= used } ?: 0
+}
+
+/** Runs until cancelled. Only reads usage events while the screen is on, and never wakes the device. */
+internal suspend fun watchUsageBreaker(context: Context, settings: UsageBreakerSettings, history: UsageBreakerHistory) {
+    if (!settings.enabled || settings.packages.isEmpty() || settings.minutes.isEmpty()) {
+        history.restarted = false
+        return
+    }
+    val usage = context.getSystemService(UsageStatsManager::class.java) ?: return
+    val power = context.getSystemService(PowerManager::class.java) ?: return
+    val access = UsageRepository.get(context)
+    var tracker: UsageBreakerTracker? = null
+    var cursor = 0L
+    while (true) {
+        var wait = CheckMillis
+        if (power.isInteractive && access.hasAccess()) {
+            // Events are recorded slightly after they happen; leave the newest for the next check.
+            val end = System.currentTimeMillis() - EventDelayMillis
+            val zone = ZoneId.systemDefault()
+            val dayStart = Instant.ofEpochMilli(end).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+            history.startDay(dayStart)
+            val active = tracker?.takeIf { it.dayStart == dayStart && end >= cursor }
+                // One previous day supplies the app that was already open at midnight.
+                ?: UsageBreakerTracker(settings.packages, settings.minutes, dayStart, history.reminded)
+                    .also { cursor = dayStart - 86_400_000L }
+            if (active.read(usage, cursor, end)) {
+                tracker = active
+                cursor = end
+                if (history.restarted) active.skipReached(end)
+                history.restarted = false
+                active.due(end)?.let { UsageBreakerNotification.show(context, it) }
+                active.untilNext(end)?.let { wait = minOf(wait, it + 1_000L) }
+            } else tracker = null
+        }
+        delay(wait)
+    }
+}
+
+private const val CheckMillis = 15_000L
+private const val EventDelayMillis = 2_000L
+
+private fun UsageBreakerTracker.read(usage: UsageStatsManager, from: Long, to: Long): Boolean = runCatching {
+    val events = usage.queryEvents(from, to) ?: return false
+    val event = UsageEvents.Event()
+    while (events.hasNextEvent()) {
+        events.getNextEvent(event)
+        val pkg = event.packageName.orEmpty()
+        val activity = event.className.orEmpty()
+        when (event.eventType) {
+            UsageEvents.Event.ACTIVITY_RESUMED -> resume(pkg, activity, event.timeStamp)
+            UsageEvents.Event.ACTIVITY_PAUSED -> pause(pkg, activity, event.timeStamp)
+            UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> stop(event.timeStamp)
+        }
+    }
+}.isSuccess
+
+private object UsageBreakerNotification {
+    private const val NotificationId = 0x7562
+    private const val ChannelId = "usage_breaker"
+
+    fun show(context: Context, reminder: UsageReminder) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        // High importance shows it over the app in use; it stays silent.
+        manager.createNotificationChannel(NotificationChannel(ChannelId,
+            context.getString(R.string.usage_breaker), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(R.string.usage_breaker_summary)
+            setSound(null, null)
+            enableVibration(false)
+        })
+        val label = runCatching {
+            context.packageManager.run { getApplicationLabel(getApplicationInfo(reminder.packageName, 0)).toString() }
+        }.getOrDefault(reminder.packageName)
+        val home = PendingIntent.getActivity(context, NotificationId,
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClass(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification = NotificationCompat.Builder(context, ChannelId)
+            .setSmallIcon(R.drawable.ms_hourglass_empty)
+            .setContentTitle(context.getString(R.string.usage_breaker_title, usageBreakerDuration(reminder.minutes), label))
+            .setContentText(context.getString(R.string.usage_breaker_text))
+            .setContentIntent(home)
+            .setAutoCancel(true)
+            .setTimeoutAfter(2 * 60_000L)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .build()
+        runCatching { manager.notify(NotificationId, notification) }
+    }
+
+}
+
+/** Localized, for example "1 hour, 30 minutes". */
+internal fun usageBreakerDuration(minutes: Int): String {
+    val parts = listOfNotNull((minutes / 60).takeIf { it > 0 }?.let { Measure(it, MeasureUnit.HOUR) },
+        (minutes % 60).takeIf { it > 0 }?.let { Measure(it, MeasureUnit.MINUTE) })
+    return MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.WIDE).formatMeasures(*parts.toTypedArray())
+}

@@ -113,7 +113,7 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
             item { SettingsHeading(stringResource(R.string.notification_batch_held_apps)) }
             item {
                 val allowed = settings.allowedPackages.orEmpty()
-                val apps = state.batchableApps().distinctBy { it.packageName }
+                val apps = state.personalApps().distinctBy { it.packageName }
                 val except = apps.filter { it.packageName in allowed }.map { it.label }.sorted()
                 SettingsActionItem(stringResource(R.string.notification_batch_held_apps), when {
                     except.isEmpty() -> stringResource(R.string.notification_batch_held_all)
@@ -127,7 +127,7 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
                     Text(stringResource(R.string.notification_icon_style))
                     Text(stringResource(R.string.notification_icon_style_summary), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    state.batchableApps().firstOrNull { it.icon != null }?.let { app ->
+                    state.personalApps().firstOrNull { it.icon != null }?.let { app ->
                         SummaryCardOptions(state) { SampleSummaryCard(app, settings.iconStyle) }
                     }
                     DesignerConnectedChoices(NotificationIconStyle.entries, settings.iconStyle,
@@ -199,7 +199,7 @@ internal fun NotificationBatchingWaitingScreen(state: LauncherUiState, actions: 
     }
 }
 
-private fun LauncherUiState.batchableApps() = allApps.filter { it.folderId == null && it.shortcut == null && !it.isWorkProfile &&
+internal fun LauncherUiState.personalApps() = allApps.filter { it.folderId == null && it.shortcut == null && !it.isWorkProfile &&
     !it.isPrivateSpace && !it.isCloneProfile && !it.isLauncherSettings }
 
 /**
@@ -213,7 +213,7 @@ internal fun NotificationBatchingAppsScreen(state: LauncherUiState, actions: Lau
     val allowedPackages = allowed.toMutableSet().apply {
         selection.forEach { (pkg, on) -> if (on) add(pkg) else remove(pkg) }
     }.toSet()
-    val apps = state.batchableApps()
+    val apps = state.personalApps()
     fun setAll(held: Boolean) { selection = selection + apps.associate { it.packageName to !held } }
     val query = rememberTextFieldState()
     SettingsScaffold(stringResource(R.string.notification_batch_held_apps), "notification_batch_apps", onBack,

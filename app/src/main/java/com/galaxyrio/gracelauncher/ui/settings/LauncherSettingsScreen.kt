@@ -86,7 +86,7 @@ internal enum class SettingsPage {
     LabGraceButton, LabGesture, LabPopup, LabAccessibility, LabDismiss, Fonts, FontColors, FontShadow, ListAppearance, Alphabet, ShortcutsFolders, AppStacks, WidgetStacks,
     GraceButtonAppearance, GraceButtonPosition, AgendaAppearance, SearchAppearance, MediaPlayerAppearance,
     WidgetScreen, WidgetScreenEditor, HomeScreen, Homepage, AppList, FeedScreen, StatusScreen, DigitalWellbeing, TabletsFoldables,
-    NotificationBatching, NotificationBatchingApps, NotificationBatchingWaiting,
+    UsageBreaker, UsageBreakerApps, NotificationBatching, NotificationBatchingApps, NotificationBatchingWaiting,
     Wallpaper, WallpaperDesigner, Screens,
     AppCategories, CategoryEditor, TasksOrg, TaskLists, ListPopupGestures, InsidePopupGestures,
 }
@@ -229,7 +229,11 @@ fun LauncherSettingsScreen(
                         if (isCurrent()) navController.navigate("CategoryEditor/${Uri.encode(id)}") { launchSingleTop = true }
                     })
                     SettingsPage.CategoryEditor -> AppCategoryEditorSettings(entry.arguments?.getString("categoryId"), uiState, actions, back)
-                    SettingsPage.DigitalWellbeing -> DigitalWellbeingSettingsScreen(uiState, actions, back)
+                    SettingsPage.DigitalWellbeing -> DigitalWellbeingSettingsScreen(uiState, actions, back,
+                        onOpenUsageBreaker = { navigate(SettingsPage.UsageBreaker) },
+                        onOpenNotificationBatching = { navigate(SettingsPage.NotificationBatching) })
+                    SettingsPage.UsageBreaker -> UsageBreakerSettingsScreen(uiState, actions, back) { navigate(SettingsPage.UsageBreakerApps) }
+                    SettingsPage.UsageBreakerApps -> UsageBreakerAppsScreen(uiState, actions, back)
                     SettingsPage.NotificationBatching -> NotificationBatchingSettingsScreen(uiState, actions, back,
                         onChooseApps = { navigate(SettingsPage.NotificationBatchingApps) },
                         onViewWaiting = { navigate(SettingsPage.NotificationBatchingWaiting) })

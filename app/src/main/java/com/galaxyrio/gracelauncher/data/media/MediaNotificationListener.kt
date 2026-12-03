@@ -7,17 +7,24 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.annotation.MainThread
+import com.galaxyrio.gracelauncher.data.DigitalWellbeingSettings
 import com.galaxyrio.gracelauncher.data.LauncherDatabase
+import com.galaxyrio.gracelauncher.data.UsageBreakerHistory
 import com.galaxyrio.gracelauncher.data.notifications.appNotifications
 import com.galaxyrio.gracelauncher.data.notifications.AppNotificationRanking
 import com.galaxyrio.gracelauncher.data.notifications.BatchDecision
 import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
 import com.galaxyrio.gracelauncher.data.notifications.notificationBatcher
+import com.galaxyrio.gracelauncher.data.watchUsageBreaker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Keep only media-notification identity, not notification text, artwork or actions. */
 internal data class MediaNotificationRef(val key: String, val packageName: String, val token: MediaSession.Token)
@@ -80,6 +87,13 @@ class MediaNotificationListener : NotificationListenerService() {
             LauncherDatabase.getInstance(this@MediaNotificationListener).settingsDao().observeSettings().collect { entity ->
                 notificationBatcher.settings = NotificationBatchingSettings.decode(entity?.notificationBatchingJson)
             }
+        }
+        // This binding keeps running while other apps are in use, which is when reminders are due.
+        scope.launch(Dispatchers.Default) {
+            val history = UsageBreakerHistory()
+            LauncherDatabase.getInstance(this@MediaNotificationListener).settingsDao().observeSettings()
+                .map { DigitalWellbeingSettings.decode(it?.digitalWellbeingJson).breaker }.distinctUntilChanged()
+                .collectLatest { watchUsageBreaker(applicationContext, it, history) }
         }
     }
 
