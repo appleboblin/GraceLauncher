@@ -79,6 +79,10 @@ internal fun nextDelivery(now: Instant, deliveryMinutes: List<Int>, zone: ZoneId
     return null
 }
 
+/** Whether a group member was posted in the same burst as its group summary. */
+internal fun postedTogether(summaryPostTime: Long, memberPostTime: Long): Boolean =
+    kotlin.math.abs(summaryPostTime - memberPostTime) <= 2_000L
+
 /** What the listener knows about a posted notification, without reading its content. */
 internal data class BatchCandidate(
     val packageName: String,
@@ -89,6 +93,8 @@ internal data class BatchCandidate(
     val fullScreen: Boolean,
     val media: Boolean,
     val hasText: Boolean,
+    /** A preinstalled app without a launcher icon, such as the system updater. */
+    val systemComponent: Boolean = false,
 )
 
 /** Categories that must reach the user immediately whatever app posts them. */
@@ -101,7 +107,7 @@ private val AlwaysDeliveredCategories = setOf(
 /** True when [candidate] should be held until the next delivery. */
 internal fun shouldHold(candidate: BatchCandidate, settings: NotificationBatchingSettings): Boolean = with(candidate) {
     settings.enabled && settings.deliveryMinutes.isNotEmpty() &&
-        !ownPackage && currentUser && !ongoing && !fullScreen && !media && hasText &&
+        !ownPackage && !systemComponent && currentUser && !ongoing && !fullScreen && !media && hasText &&
         category !in AlwaysDeliveredCategories &&
         packageName !in settings.allowedPackages.orEmpty()
 }

@@ -97,6 +97,7 @@ internal class AppNotificationStore {
         val actions: List<Notification.Action>,
         val allowSystemActions: Boolean,
         val interactions: NotificationInteractions = NotificationInteractions(emptyList(), emptyList()),
+        val markAsRead: PendingIntent? = null,
     )
     private val entries = linkedMapOf<String, Entry>()
     private val categoryEntries = linkedMapOf<String, NotificationAppId>()
@@ -171,6 +172,10 @@ internal class AppNotificationStore {
             if (entry.autoCancel && entry.display.canDismiss) dismiss(key, revision)
         }.isSuccess
     }
+
+    /** Presses the notification's own "Mark as read" action; false when the app offers none. */
+    fun markAsRead(key: String): Boolean =
+        entries[key]?.markAsRead?.let { runCatching { it.send() }.isSuccess } ?: false
 
     fun performAction(context: Context, key: String, revision: Long, actionId: String,
         reply: String? = null, fromChoice: Boolean = false): NotificationActionResult {
@@ -265,8 +270,24 @@ internal class AppNotificationStore {
             autoCancel = notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
             actions = notification.actions.orEmpty().toList(),
             allowSystemActions = Build.VERSION.SDK_INT >= 29 && notification.allowSystemGeneratedContextualActions,
+            markAsRead = runCatching { markAsReadIntent(notification) }.getOrNull(),
         )
     }.getOrNull()
 }
+
+/** Apps may offer the action only to watches or assistants, so look there too. */
+private fun markAsReadIntent(notification: Notification): PendingIntent? {
+    val actions = ((0 until NotificationCompat.getActionCount(notification)).mapNotNull { NotificationCompat.getAction(notification, it) } +
+        NotificationCompat.getInvisibleActions(notification) + NotificationCompat.WearableExtender(notification).actions)
+        .filter { it.remoteInputs.isNullOrEmpty() }
+    val action = actions.firstOrNull { it.semanticAction == NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ }
+        ?: actions.firstOrNull { isMarkAsReadTitle(it.title) }
+    // An activity would open the app instead of working in the background.
+    return action?.actionIntent?.takeUnless { Build.VERSION.SDK_INT >= 31 && it.isActivity }
+}
+
+/** Fallback for apps that do not declare what their action does. */
+internal fun isMarkAsReadTitle(title: CharSequence?): Boolean =
+    title?.toString()?.trim()?.lowercase() in setOf("mark as read", "mark read")
 
 internal val appNotifications = AppNotificationStore()
