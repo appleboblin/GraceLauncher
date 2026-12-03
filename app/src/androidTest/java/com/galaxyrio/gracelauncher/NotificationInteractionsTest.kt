@@ -14,6 +14,7 @@ import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.galaxyrio.gracelauncher.data.NotificationIconStyle
 import com.galaxyrio.gracelauncher.data.ShortcutsFoldersSettings
 import com.galaxyrio.gracelauncher.data.notifications.*
 import java.util.concurrent.CountDownLatch
@@ -166,11 +167,16 @@ class NotificationInteractionsTest {
         assertFalse(defaults.showAbsoluteNotificationTime)
         assertTrue(defaults.showNotificationPopupButton)
         assertFalse(defaults.compactNotificationArrow)
+        assertEquals(NotificationIconStyle.Follow, defaults.notificationIconStyle)
         val edited = defaults.copy(notificationActions = false, notificationDirectReply = false,
             notificationSuggestedReplies = false, notificationProgress = false, widerNotificationDetails = true,
             centerNotificationIcons = false, showAbsoluteNotificationTime = true, showNotificationPopupButton = false,
             compactNotificationArrow = true)
         assertEquals(edited, ShortcutsFoldersSettings.decode(edited.encode()))
+        NotificationIconStyle.entries.forEach { style ->
+            val styled = defaults.copy(notificationIconStyle = style)
+            assertEquals(styled, ShortcutsFoldersSettings.decode(styled.encode()))
+        }
         assertTrue(defaults.copy(notificationActions = false).notificationDirectReply)
     }
 }

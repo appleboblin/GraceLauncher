@@ -115,6 +115,7 @@ internal fun LazyListScope.batchNotificationItems(
                 onOpen = open, onDismiss = clear,
                 resolveGesture = { if (swipe(it)) PopupGestureAction.DismissNotification else null },
                 performGesture = { swipe(it) && clear() },
+                summary = true,
                 dismissResistance = uiState.settings.dismissResistance,
                 dismissThresholdDp = uiState.settings.dismissThresholdDp)
             else SwipeDismissContainer(notification.key, onDismiss = clear) {

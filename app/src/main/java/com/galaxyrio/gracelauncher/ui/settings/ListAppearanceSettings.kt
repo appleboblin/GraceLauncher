@@ -89,7 +89,8 @@ internal fun ListAppearanceSettings(uiState: LauncherUiState, actions: LauncherA
             Column(Modifier.fillMaxSize()) {
                 ListAppearancePreview(uiState, draft, iconSize,
                     Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = previewMaxHeight)
-                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), popupState = previewState)
+                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), popupState = previewState,
+                    showNotificationCard = page == ListAppearancePage.Notification)
                 SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth().settingsPreviewScrim()
                     .padding(start = 16.dp, top = 16.dp, end = 16.dp).clipToBounds()) {
                     AnimatedContent(colorPage, modifier = Modifier.fillMaxSize(),
@@ -243,6 +244,8 @@ private fun LazyListScope.notificationAppearanceControls(settings: ShortcutsFold
     item("notification_icon_style") {
         DesignerSegment(8, 9, "notification_icon_style") {
             Text(stringResource(R.string.notification_icon_style))
+            Text(stringResource(R.string.notification_icon_style_summary), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             DesignerConnectedChoices(NotificationIconStyle.entries, settings.notificationIconStyle,
                 settings.enabled && LocalSettingsStorageState.current.canEdit, "notification_icon_style", { style ->
                     when (style) {

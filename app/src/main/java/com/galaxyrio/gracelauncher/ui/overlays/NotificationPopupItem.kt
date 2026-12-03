@@ -63,6 +63,8 @@ internal fun NotificationPopupItem(
     performGesture: suspend (PopupGesture) -> Boolean,
     modifier: Modifier = Modifier,
     gesturesEnabled: Boolean = true,
+    // Summary cards follow the list preview options; app pop-ups always show the full text.
+    summary: Boolean = false,
     dismissResistance: Int = 75,
     dismissThresholdDp: Int = 72,
     onAction: (AppNotificationAction, String?, Boolean) -> NotificationActionResult = { _, _, _ -> NotificationActionResult.Unavailable },
@@ -138,11 +140,12 @@ internal fun NotificationPopupItem(
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
             .padding(12.dp)) {
             val wide = settings.widerNotificationDetails
+            val singleLine = summary && settings.singleLineNotificationPreviews
             val doubleTap = replyTarget == null && resolveGesture(PopupGesture.DoubleTap) != null
             Column(Modifier.fillMaxWidth().combinedClickable(enabled = interactive && (notification.canOpen || doubleTap),
                 onClick = { if (notification.canOpen) onOpen() },
                 onDoubleClick = if (doubleTap) ({ scope.launch { performGesture(PopupGesture.DoubleTap) } }) else null)) {
-                Row(verticalAlignment = if (wide) Alignment.CenterVertically else Alignment.Top) {
+                Row(verticalAlignment = if (wide || (summary && settings.centerNotificationIcons)) Alignment.CenterVertically else Alignment.Top) {
                     if (iconDisplay != null) {
                         // Sender avatars are content, so only the full style keeps them.
                         if (icon != null && iconDisplay.style == IconDisplayStyle.Full)
@@ -156,13 +159,13 @@ internal fun NotificationPopupItem(
                             modifier = Modifier.testTag("notification_header:${notification.key}"))
                         if (!wide && display.text.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            NotificationBody(display)
+                            NotificationBody(display, singleLine)
                         }
                     }
                 }
                 if (wide && display.text.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    NotificationBody(display)
+                    NotificationBody(display, singleLine)
                 }
             }
             Column(Modifier.fillMaxWidth().padding(start = if (wide || iconDisplay == null) 0.dp else 58.dp)) {
@@ -248,8 +251,9 @@ private fun PopupGestureAction?.cardSwipe(): CardSwipeAction? = when (this) {
 }
 
 @Composable
-private fun NotificationBody(display: AppNotification) {
-    Text(display.text, style = MaterialTheme.typography.bodyMedium,
+private fun NotificationBody(display: AppNotification, singleLine: Boolean) {
+    Text(if (singleLine) display.text.replace('\n', ' ') else display.text,
+        maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("notification_body:${display.key}"))
 }
 

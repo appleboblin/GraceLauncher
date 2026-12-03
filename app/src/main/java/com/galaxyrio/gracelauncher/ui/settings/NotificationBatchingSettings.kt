@@ -129,7 +129,10 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
 internal fun NotificationBatchingWaitingScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit) {
     val waiting = state.notificationBatch.waiting
     SettingsScaffold(stringResource(R.string.notification_batch_waiting), "notification_batch_waiting_list", onBack) { padding ->
-        SettingsList(padding) {
+        // Settings can open outside the launcher screen, which normally supplies these options.
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.galaxyrio.gracelauncher.ui.components.LocalPopupGestureSettings provides state.settings.shortcutsFolders,
+        ) { SettingsList(padding) {
             item {
                 val next = state.notificationBatch.nextDelivery
                 Text(if (waiting.isEmpty()) stringResource(R.string.notification_batch_waiting_empty)
@@ -140,7 +143,7 @@ internal fun NotificationBatchingWaitingScreen(state: LauncherUiState, actions: 
             batchNotificationItems(waiting, state, actions,
                 onLaunchApp = { app -> actions.launchAppAt?.invoke(app, androidx.compose.ui.geometry.Rect.Zero) },
                 onOpened = {})
-        }
+        } }
     }
 }
 
