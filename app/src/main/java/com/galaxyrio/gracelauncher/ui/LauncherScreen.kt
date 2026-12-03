@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -110,6 +109,7 @@ import com.galaxyrio.gracelauncher.ui.components.LocalAppTransitions
 import com.galaxyrio.gracelauncher.ui.components.LocalHomeAnimationTarget
 import com.galaxyrio.gracelauncher.ui.components.LauncherLayout
 import com.galaxyrio.gracelauncher.ui.components.LocalListAppearance
+import com.galaxyrio.gracelauncher.ui.components.stableBottomInset
 import com.galaxyrio.gracelauncher.ui.components.stableStatusBarInset
 import com.galaxyrio.gracelauncher.ui.components.rememberLauncherSystemBars
 import com.galaxyrio.gracelauncher.ui.components.statusBarContentFade
@@ -1274,7 +1274,7 @@ internal fun LauncherScreen(
             .then(if (popupReveal?.dragging == false) Modifier.clearAndSetSemantics {} else Modifier),
     ) {
         val statusBarHeight = stableStatusBarInset()
-        val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+        val bottomInset = stableBottomInset()
         val safeHeight = (maxHeight - statusBarHeight - bottomInset).coerceAtLeast(0.dp)
         val regularHomeTop = (safeHeight * if (safeHeight < 600.dp) 0.12f else 0.32f).coerceIn(24.dp, 320.dp)
         // Variable sections extend below the clock; they never reposition the home anchor.
