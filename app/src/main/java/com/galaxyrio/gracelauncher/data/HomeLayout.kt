@@ -28,11 +28,14 @@ data class HomeLayout(
     val enabled: Boolean = true,
     val disableScrolling: Boolean = false,
     val disableStretch: Boolean = false,
+    /** The notification batch block; it only appears while notification batching is on. */
+    val notificationsEnabled: Boolean = true,
 ) {
     val hasWidget: Boolean get() = widgetId >= 0
 
     fun withoutWidget() = HomeLayout(topOffsetDp = topOffsetDp, homeOrder = homeOrder,
         baselineEnabled = baselineEnabled, clockCalendarEnabled = clockCalendarEnabled,
+        notificationsEnabled = notificationsEnabled,
         baselineOffsetDp = baselineOffsetDp, editingLocked = editingLocked, enabled = enabled,
         disableScrolling = disableScrolling, disableStretch = disableStretch)
 
@@ -51,6 +54,7 @@ data class HomeLayout(
         homeOrder?.let { put("homeOrder", org.json.JSONArray(normalizeHomeOrder(it))) }
         put("baselineEnabled", baselineEnabled)
         put("clockCalendarEnabled", clockCalendarEnabled)
+        put("notificationsEnabled", notificationsEnabled)
         put("editingLocked", editingLocked)
         put("enabled", enabled)
         put("disableScrolling", disableScrolling)
@@ -82,6 +86,7 @@ data class HomeLayout(
                 },
                 baselineEnabled = data.optBoolean("baselineEnabled", true),
                 clockCalendarEnabled = data.optBoolean("clockCalendarEnabled", true),
+                notificationsEnabled = data.optBoolean("notificationsEnabled", true),
                 editingLocked = data.optBoolean("editingLocked", false),
                 // The old listStretch flag also locked scrolling by default. Do not carry that
                 // accidental lock into the two independent, opt-in controls.
