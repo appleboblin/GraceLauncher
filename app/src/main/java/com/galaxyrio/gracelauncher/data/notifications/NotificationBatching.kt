@@ -79,6 +79,10 @@ internal fun nextDelivery(now: Instant, deliveryMinutes: List<Int>, zone: ZoneId
     return null
 }
 
+/** Whether a group member was posted in the same burst as its group summary. */
+internal fun postedTogether(summaryPostTime: Long, memberPostTime: Long): Boolean =
+    kotlin.math.abs(summaryPostTime - memberPostTime) <= 2_000L
+
 /** What the listener knows about a posted notification, without reading its content. */
 internal data class BatchCandidate(
     val packageName: String,

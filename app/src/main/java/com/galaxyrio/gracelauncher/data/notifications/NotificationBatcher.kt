@@ -63,6 +63,10 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     private val content = AppNotificationStore()
     /** Keys whose content is in memory (since this process started). */
     private val contentKeys = mutableSetOf<String>()
+    /** Post time of each held group summary, to recognize the group members held along with it. */
+    private val groupPostTimes = mutableMapOf<String, Long>()
+    /** The system's snoozed notifications; set while the listener is connected. */
+    var snoozedNotifications: () -> List<StatusBarNotification> = { emptyList() }
     private val systemComponents = mutableMapOf<String, Boolean>()
     private var preferences: android.content.SharedPreferences? = null
     private var appContext: Context? = null
@@ -167,6 +171,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     fun held(sbn: StatusBarNotification) {
         content.posted(sbn)
         contentKeys += sbn.key
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) groupPostTimes[sbn.key] = sbn.postTime
         handler.removeCallbacks(settle)
         handler.postDelayed(settle, SettleDelay)
         publish()
@@ -182,6 +187,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     }
 
     fun disconnected() {
+        snoozedNotifications = { emptyList() }
         handler.removeCallbacks(settle)
     }
 
@@ -231,6 +237,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
      * unread summary is updated in place without alerting again.
      */
     private val settle = Runnable {
+        recoverGroupMembers()
         sweep()
         val context = appContext ?: return@Runnable
         val batch = state.value
@@ -241,6 +248,34 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             summaryShowing = true
         }
         announceNew = false
+    }
+
+    /**
+     * Snoozing a group summary makes the system snooze the whole group. A member posted just after
+     * its summary is then held without the listener ever seeing it, so read it back from the system.
+     * Members that their app cancelled earlier are still listed, but with an older post time.
+     */
+    private fun recoverGroupMembers() {
+        if (groupPostTimes.isEmpty()) return
+        val groups = held.values.filter { it.groupSummary && !it.cleared && it.key in groupPostTimes }
+        val snoozed = if (groups.isEmpty()) emptyList() else runCatching { snoozedNotifications() }.getOrDefault(emptyList())
+        var recovered = false
+        snoozed.forEach { sbn ->
+            if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return@forEach
+            val group = groups.firstOrNull { it.packageName == sbn.packageName && it.groupKey == sbn.groupKey } ?: return@forEach
+            if (!postedTogether(groupPostTimes.getValue(group.key), sbn.postTime)) return@forEach
+            val existing = held[sbn.key]
+            if (existing != null && (existing.cleared || (existing.releaseAt >= group.releaseAt && sbn.key in contentKeys))) return@forEach
+            if (existing != null && !existing.delivered && group.delivered) announceNew = true
+            held[sbn.key] = existing?.copy(releaseAt = group.releaseAt, delivered = existing.delivered || group.delivered)
+                ?: Held(sbn.key, sbn.packageName, sbn.groupKey, groupSummary = false, releaseAt = group.releaseAt,
+                    delivered = group.delivered, firstPosted = sbn.postTime)
+            content.posted(sbn)
+            contentKeys += sbn.key
+            recovered = true
+        }
+        groupPostTimes.clear()
+        if (recovered) { save(); publish() }
     }
 
     /**
