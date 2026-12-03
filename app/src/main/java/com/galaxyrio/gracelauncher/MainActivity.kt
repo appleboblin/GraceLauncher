@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.getBooleanExtra(EXTRA_EDIT_WIDGET, false)) { widgetEditRequest++; intent.removeExtra(EXTRA_EDIT_WIDGET) }
+        consumeNotificationBatchIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_EDIT_WIDGET, false)) { widgetEditRequest++; intent.removeExtra(EXTRA_EDIT_WIDGET) }
+        consumeNotificationBatchIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             launcherViewModel.requestReturnHome()
             appTransitions.onHomeIntent(intent)
@@ -92,5 +94,15 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(event)
     }
 
-    companion object { const val EXTRA_EDIT_WIDGET = "editHomeWidget" }
+    /** The batch summary notification opens the delivered batch over the home screen. */
+    private fun consumeNotificationBatchIntent(intent: Intent) {
+        if (intent.action != ACTION_OPEN_NOTIFICATION_BATCH) return
+        intent.action = null
+        launcherViewModel.requestNotificationBatch()
+    }
+
+    companion object {
+        const val EXTRA_EDIT_WIDGET = "editHomeWidget"
+        const val ACTION_OPEN_NOTIFICATION_BATCH = "com.galaxyrio.gracelauncher.action.OPEN_NOTIFICATION_BATCH"
+    }
 }

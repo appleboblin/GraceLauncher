@@ -6,13 +6,15 @@ const val HomeContentKey = "com.galaxyrio.gracelauncher/home-content"
 fun homeContentOwner() = LauncherApp(requireNotNull(ComponentName.unflattenFromString(HomeContentKey)), "Home", null)
 
 enum class GraceWidget(val key: String) {
-    ClockCalendar("grace:clock-calendar"), Media("grace:media"), Baseline("grace:baseline");
+    ClockCalendar("grace:clock-calendar"), Media("grace:media"), Baseline("grace:baseline"),
+    Notifications("grace:notifications");
 
     fun enabled(settings: LauncherSettings): Boolean = when (this) {
         ClockCalendar -> settings.homeLayout.clockCalendarEnabled &&
             (settings.clockEnabled || settings.calendarAgenda || settings.weatherEnabled || settings.calendar.tasksOrg.enabled)
         Media -> settings.mediaPlayer
         Baseline -> settings.homeLayout.baselineEnabled
+        Notifications -> settings.notificationBatching.enabled && settings.homeLayout.notificationsEnabled
     }
 
     fun setEnabled(settings: LauncherSettings, value: Boolean): LauncherSettings = when (this) {
@@ -26,6 +28,7 @@ enum class GraceWidget(val key: String) {
         }
         Media -> settings.copy(mediaPlayer = value)
         Baseline -> settings.copy(homeLayout = settings.homeLayout.copy(baselineEnabled = value))
+        Notifications -> settings.copy(homeLayout = settings.homeLayout.copy(notificationsEnabled = value))
     }
 
     companion object {
@@ -57,8 +60,19 @@ internal fun orderedHomeItems(settings: LauncherSettings, favorites: List<String
         addAll(widgets.filter { it.widget != null })
         addAll(favorites.map { PopupItem(it) })
     }.associateBy { it.key }
-    return normalizeHomeOrder((settings.homeLayout.homeOrder ?: legacyHomeOrder(settings)) + contents.keys)
-        .mapNotNull(contents::get)
+    val order = placeNotificationsBeforeFavorites(settings.homeLayout.homeOrder ?: legacyHomeOrder(settings))
+    return normalizeHomeOrder(order + contents.keys).mapNotNull(contents::get)
+}
+
+/**
+ * The notification block starts directly above the favorites, wherever they begin, until the
+ * user moves it. Keys that are not built-in blocks or widgets are favorites.
+ */
+internal fun placeNotificationsBeforeFavorites(order: List<String>): List<String> {
+    val key = GraceWidget.Notifications.key
+    if (key in order) return order
+    val firstFavorite = order.indexOfFirst { !it.startsWith("grace:") && !it.startsWith("widget:") }
+    return if (firstFavorite < 0) order + key else order.toMutableList().apply { add(firstFavorite, key) }
 }
 
 /** Both feature banners and the homepage editor use this same activation rule. */
@@ -67,9 +81,14 @@ internal fun synchronizeGraceWidgetOrder(previous: LauncherSettings, next: Launc
         (!previous.calendarAgenda && next.calendarAgenda) || (!previous.weatherEnabled && next.weatherEnabled) ||
         (!previous.calendar.tasksOrg.enabled && next.calendar.tasksOrg.enabled)
     val activated = if (partActivated) next.copy(homeLayout = next.homeLayout.copy(clockCalendarEnabled = true)) else next
-    val added = GraceWidget.entries.filter { !it.enabled(previous) && it.enabled(activated) }.map { it.key }
-    val order = if (added.isEmpty()) activated.homeLayout.homeOrder?.let(::normalizeHomeOrder)
-        else normalizeHomeOrder(added + (activated.homeLayout.homeOrder ?: legacyHomeOrder(previous)))
+    val newlyEnabled = GraceWidget.entries.filter { !it.enabled(previous) && it.enabled(activated) }
+    // Newly enabled blocks go first, except notifications, which go directly above the favorites.
+    val added = newlyEnabled.filter { it != GraceWidget.Notifications }.map { it.key }
+    val base = (activated.homeLayout.homeOrder ?: legacyHomeOrder(previous)).let { order ->
+        if (GraceWidget.Notifications in newlyEnabled) placeNotificationsBeforeFavorites(order) else order
+    }
+    val order = if (newlyEnabled.isEmpty()) activated.homeLayout.homeOrder?.let(::normalizeHomeOrder)
+        else normalizeHomeOrder(added + base)
     return activated.copy(homeLayout = activated.homeLayout.copy(homeOrder = order))
 }
 
