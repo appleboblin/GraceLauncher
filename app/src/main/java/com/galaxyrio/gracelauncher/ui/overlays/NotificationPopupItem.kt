@@ -37,9 +37,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galaxyrio.gracelauncher.R
+import com.galaxyrio.gracelauncher.data.IconDisplaySettings
 import com.galaxyrio.gracelauncher.data.IconDisplayStyle
 import com.galaxyrio.gracelauncher.data.LauncherApp
-import com.galaxyrio.gracelauncher.data.NotificationIconStyle
 import com.galaxyrio.gracelauncher.data.PopupGesture
 import com.galaxyrio.gracelauncher.data.PopupGestureAction
 import com.galaxyrio.gracelauncher.data.notifications.*
@@ -63,8 +63,9 @@ internal fun NotificationPopupItem(
     performGesture: suspend (PopupGesture) -> Boolean,
     modifier: Modifier = Modifier,
     gesturesEnabled: Boolean = true,
-    // Summary cards follow the list preview options; app pop-ups always show the full text.
-    summary: Boolean = false,
+    // Set for cards in the notification summary, which also follow the list preview options.
+    // App pop-ups leave it null and always show the full icon and text.
+    summaryIcons: NotificationIconStyle? = null,
     dismissResistance: Int = 75,
     dismissThresholdDp: Int = 72,
     onAction: (AppNotificationAction, String?, Boolean) -> NotificationActionResult = { _, _, _ -> NotificationActionResult.Unavailable },
@@ -73,9 +74,11 @@ internal fun NotificationPopupItem(
     val scope = rememberCoroutineScope()
     val display = remember(notification, settings.reduceRepeatedSenders) { notification.forDisplay(settings.reduceRepeatedSenders) }
     val icon = rememberNotificationImage(notification.icon)
+    val summary = summaryIcons != null
     // Null hides the leading icon; dot settings (shape, color) always come from the Icon designer.
     val designerDisplay = app.effectiveDisplay(LocalLauncherAppearance.current)
-    val iconDisplay = when (settings.notificationIconStyle) {
+    val iconDisplay = when (summaryIcons) {
+        null -> IconDisplaySettings()
         NotificationIconStyle.Follow -> designerDisplay
         NotificationIconStyle.Full -> designerDisplay.copy(style = IconDisplayStyle.Full)
         NotificationIconStyle.Dot -> designerDisplay.copy(style = IconDisplayStyle.Dot)
@@ -147,9 +150,7 @@ internal fun NotificationPopupItem(
                 onDoubleClick = if (doubleTap) ({ scope.launch { performGesture(PopupGesture.DoubleTap) } }) else null)) {
                 Row(verticalAlignment = if (wide || (summary && settings.centerNotificationIcons)) Alignment.CenterVertically else Alignment.Top) {
                     if (iconDisplay != null) {
-                        // Sender avatars are content, so only the full style keeps them.
-                        if (icon != null && iconDisplay.style == IconDisplayStyle.Full)
-                            Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        if (icon != null) Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                         else AppIcon(app, size = 36.dp, display = iconDisplay)
                         Spacer(Modifier.width(22.dp))
                     }

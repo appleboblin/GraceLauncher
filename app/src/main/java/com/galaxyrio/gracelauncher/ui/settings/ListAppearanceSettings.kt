@@ -89,8 +89,7 @@ internal fun ListAppearanceSettings(uiState: LauncherUiState, actions: LauncherA
             Column(Modifier.fillMaxSize()) {
                 ListAppearancePreview(uiState, draft, iconSize,
                     Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = previewMaxHeight)
-                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), popupState = previewState,
-                    showNotificationCard = page == ListAppearancePage.Notification)
+                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), popupState = previewState)
                 SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth().settingsPreviewScrim()
                     .padding(start = 16.dp, top = 16.dp, end = 16.dp).clipToBounds()) {
                     AnimatedContent(colorPage, modifier = Modifier.fillMaxSize(),
@@ -215,7 +214,7 @@ private fun LazyListScope.notificationAppearanceControls(settings: ShortcutsFold
     fun toggle(index: Int, tag: String, title: Int, checked: Boolean, summary: Int? = null, enabled: Boolean = true,
         change: ShortcutsFoldersSettings.(Boolean) -> ShortcutsFoldersSettings) {
         item(tag) {
-            SettingsToggleItem(stringResource(title), summary?.let { stringResource(it) }, checked, index, 9, tag,
+            SettingsToggleItem(stringResource(title), summary?.let { stringResource(it) }, checked, index, 8, tag,
                 enabled = settings.enabled && enabled) { value ->
                 actions.updateSettings { it.copy(shortcutsFolders = it.shortcutsFolders.change(value)) }
             }
@@ -241,22 +240,6 @@ private fun LazyListScope.notificationAppearanceControls(settings: ShortcutsFold
         R.string.notification_compact_arrow_summary, enabled = settings.showNotificationPopupButton) { copy(compactNotificationArrow = it) }
     toggle(7, "notification_wider_details", R.string.notification_wider_details, settings.widerNotificationDetails,
         R.string.notification_wider_details_summary) { copy(widerNotificationDetails = it) }
-    item("notification_icon_style") {
-        DesignerSegment(8, 9, "notification_icon_style") {
-            Text(stringResource(R.string.notification_icon_style))
-            Text(stringResource(R.string.notification_icon_style_summary), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DesignerConnectedChoices(NotificationIconStyle.entries, settings.notificationIconStyle,
-                settings.enabled && LocalSettingsStorageState.current.canEdit, "notification_icon_style", { style ->
-                    when (style) {
-                        NotificationIconStyle.Follow -> stringResource(R.string.notification_icon_style_follow)
-                        NotificationIconStyle.Full -> IconDisplayStyle.Full.label()
-                        NotificationIconStyle.Dot -> IconDisplayStyle.Dot.label()
-                        NotificationIconStyle.Hidden -> IconDisplayStyle.Hidden.label()
-                    }
-                }) { style -> actions.updateSettings { it.copy(shortcutsFolders = it.shortcutsFolders.copy(notificationIconStyle = style)) } }
-        }
-    }
 }
 
 @Composable

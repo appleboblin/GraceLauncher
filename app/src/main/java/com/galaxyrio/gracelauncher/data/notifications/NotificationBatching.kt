@@ -13,6 +13,11 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+/** Leading icon of the cards in the summary; Follow uses each app's Icon designer display mode. */
+enum class NotificationIconStyle(val id: String) {
+    Follow("follow"), Full("full"), Dot("dot"), Hidden("hidden")
+}
+
 /**
  * Notification batching: notifications from apps that are not allowed through are held
  * (snoozed) and delivered together at [deliveryMinutes], announced by one summary notification.
@@ -25,6 +30,7 @@ data class NotificationBatchingSettings(
     val deliveryMinutes: List<Int> = DefaultDeliveryMinutes,
     /** Announce each delivered batch with one notification; off delivers silently to the home screen. */
     val summaryNotification: Boolean = true,
+    val iconStyle: NotificationIconStyle = NotificationIconStyle.Follow,
 ) {
     fun normalized() = copy(deliveryMinutes = deliveryMinutes.filter { it in 0 until MinutesPerDay }.distinct().sorted())
 
@@ -33,6 +39,7 @@ data class NotificationBatchingSettings(
             .put("allowedPackages", value.allowedPackages?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
             .put("deliveryMinutes", JSONArray(value.deliveryMinutes))
             .put("summaryNotification", value.summaryNotification)
+            .put("iconStyle", value.iconStyle.id)
             .toString()
     }
 
@@ -50,6 +57,8 @@ data class NotificationBatchingSettings(
                     (0 until array.length()).map { array.optInt(it, -1) }
                 } ?: DefaultDeliveryMinutes,
                 summaryNotification = json.optBoolean("summaryNotification", true),
+                iconStyle = NotificationIconStyle.entries.firstOrNull { it.id == json.optString("iconStyle") }
+                    ?: NotificationIconStyle.Follow,
             ).normalized()
         }.getOrDefault(NotificationBatchingSettings())
     }

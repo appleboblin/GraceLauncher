@@ -9,11 +9,6 @@ enum class NotificationDisplay(val id: String) {
     fun visible(expanded: Boolean): Boolean = this == Normal || (expanded && this == ExpandedOnly)
 }
 
-/** Leading icon in notification cards; Follow uses each item's Icon designer display mode. */
-enum class NotificationIconStyle(val id: String) {
-    Follow("follow"), Full("full"), Dot("dot"), Hidden("hidden")
-}
-
 data class ShortcutsFoldersSettings(
     val enabled: Boolean = true,
     val swipeLeft: PopupGestureActions = PopupGestureActions.defaults(PopupGesture.SwipeLeft),
@@ -36,7 +31,6 @@ data class ShortcutsFoldersSettings(
     val showAbsoluteNotificationTime: Boolean = false,
     val showNotificationPopupButton: Boolean = true,
     val compactNotificationArrow: Boolean = false,
-    val notificationIconStyle: NotificationIconStyle = NotificationIconStyle.Follow,
 ) {
     fun gesture(gesture: PopupGesture, scope: PopupGestureScope = PopupGestureScope.List): PopupGestureActions =
         if (scope == PopupGestureScope.InsidePopup) insideGestures[gesture] ?: DefaultInsideGestures.getValue(gesture)
@@ -82,7 +76,6 @@ data class ShortcutsFoldersSettings(
         .put("showAbsoluteNotificationTime", showAbsoluteNotificationTime)
         .put("showNotificationPopupButton", showNotificationPopupButton)
         .put("compactNotificationArrow", compactNotificationArrow)
-        .put("notificationIconStyle", notificationIconStyle.id)
         .put("popupSwipeDistanceDp", popupSwipeDistanceDp.coerceIn(0, 48))
         .put("popupSwipeAngleDegrees", popupSwipeAngleDegrees.coerceIn(10, 90)).toString()
 
@@ -119,8 +112,6 @@ data class ShortcutsFoldersSettings(
                 showAbsoluteNotificationTime = json.optBoolean("showAbsoluteNotificationTime", false),
                 showNotificationPopupButton = json.optBoolean("showNotificationPopupButton", true),
                 compactNotificationArrow = json.optBoolean("compactNotificationArrow", false),
-                notificationIconStyle = NotificationIconStyle.entries.firstOrNull { it.id == json.optString("notificationIconStyle") }
-                    ?: NotificationIconStyle.Follow,
                 popupSwipeDistanceDp = json.optInt("popupSwipeDistanceDp", 8).coerceIn(0, 48),
                 popupSwipeAngleDegrees = json.optInt("popupSwipeAngleDegrees", 45).coerceIn(10, 90),
                 silentNotifications = NotificationDisplay.entries.firstOrNull { it.id == json.optString("silentNotifications") }

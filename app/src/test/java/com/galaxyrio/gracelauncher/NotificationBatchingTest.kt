@@ -3,6 +3,7 @@ package com.galaxyrio.gracelauncher
 import android.app.Notification
 import com.galaxyrio.gracelauncher.data.notifications.BatchCandidate
 import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
+import com.galaxyrio.gracelauncher.data.notifications.NotificationIconStyle
 import com.galaxyrio.gracelauncher.data.notifications.isMarkAsReadTitle
 import com.galaxyrio.gracelauncher.data.notifications.nextDelivery
 import com.galaxyrio.gracelauncher.data.notifications.shouldHold
@@ -99,6 +100,10 @@ class NotificationBatchingTest {
             com.galaxyrio.gracelauncher.data.placeNotificationsBeforeFavorites(listOf("grace:media")))
         assertEquals(listOf("app/a", key, "grace:media"),
             com.galaxyrio.gracelauncher.data.placeNotificationsBeforeFavorites(listOf("app/a", key, "grace:media")))
+    }
+
+    @Test fun summaryIconsFollowTheIconDesignerByDefault() {
+        assertEquals(NotificationIconStyle.Follow, NotificationBatchingSettings().iconStyle)
     }
 
     @Test fun deliveryTimesAreNormalized() {
