@@ -2,6 +2,7 @@ package com.galaxyrio.gracelauncher.data.notifications
 
 import android.app.Notification
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -62,6 +63,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     private val content = AppNotificationStore()
     /** Keys whose content is in memory (since this process started). */
     private val contentKeys = mutableSetOf<String>()
+    private val systemComponents = mutableMapOf<String, Boolean>()
     private var preferences: android.content.SharedPreferences? = null
     private var appContext: Context? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -136,9 +138,9 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                 held.remove(sbn.key); save()
                 return BatchDecision.Cancel
             }
-            val next = settings.takeIf { it.enabled }?.let { nextDelivery(Instant.ofEpochMilli(time), it.deliveryMinutes) }
+            val next = settings.takeIf { it.enabled && !isSystemComponent(sbn.packageName) }?.let { nextDelivery(Instant.ofEpochMilli(time), it.deliveryMinutes) }
             if (next == null) {
-                // Batching was turned off: let it through as a normal notification.
+                // Batching was turned off, or this app is never held: let it through as a normal notification.
                 held.remove(sbn.key); save(); content.removed(sbn.key); publish()
                 return BatchDecision.Deliver
             }
@@ -204,10 +206,17 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         if (state.value.count == 0) cancelSummary()
     }
 
-    /** Clears the delivered batch; notifications still waiting for their first delivery stay held. */
+    /**
+     * Clears the delivered batch and marks it read in the apps that offer that action;
+     * notifications still waiting for their first delivery stay held.
+     */
     fun clearAll() {
         held.replaceAll { key, entry ->
-            if (entry.delivered) { content.removed(key); entry.copy(cleared = true) } else entry
+            if (entry.delivered) {
+                if (!entry.cleared) content.markAsRead(key)
+                content.removed(key)
+                entry.copy(cleared = true)
+            } else entry
         }
         save()
         publish()
@@ -303,7 +312,19 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                     !extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank() ||
                     !extras.getCharSequence(Notification.EXTRA_BIG_TEXT).isNullOrBlank() ||
                     extras.containsKey(Notification.EXTRA_MESSAGES)),
+            systemComponent = isSystemComponent(sbn.packageName),
         )
+    }
+
+    /** Cached, because the decision must land before the system's delayed alert. */
+    private fun isSystemComponent(packageName: String): Boolean {
+        val pm = appContext?.packageManager ?: return false
+        return systemComponents.getOrPut(packageName) {
+            runCatching {
+                pm.getApplicationInfo(packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
+                    pm.getLaunchIntentForPackage(packageName) == null
+            }.getOrDefault(false)
+        }
     }
 
     private fun appLabel(context: Context, packageName: String): String = runCatching {

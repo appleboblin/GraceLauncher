@@ -1,6 +1,7 @@
 package com.galaxyrio.gracelauncher.ui.settings
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -98,15 +99,16 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
                 SettingsActionItem(stringResource(R.string.notification_batch_add_time), null, times.size, times.size + 1,
                     "notification_batch_add_time", leading = { LauncherIcon(LauncherSymbol.Plus) }) { addingTime = true }
             }
-            item { SettingsHeading(stringResource(R.string.notification_batch_allowed_apps)) }
+            item { SettingsHeading(stringResource(R.string.notification_batch_held_apps)) }
             item {
                 val allowed = settings.allowedPackages.orEmpty()
-                val names = state.allApps.filter { it.packageName in allowed && it.folderId == null && it.shortcut == null &&
-                    !it.isWorkProfile && !it.isPrivateSpace && !it.isCloneProfile }
-                    .distinctBy { it.packageName }.map { it.label }.sorted()
-                SettingsActionItem(stringResource(R.string.notification_batch_allowed_apps),
-                    names.joinToString(", ").ifEmpty { null } ?: pluralStringResource(R.plurals.settings_select_count, 0, 0),
-                    0, 1, "notification_batch_allowed_apps", leading = { LauncherIcon(LauncherSymbol.Apps) }, onClick = onChooseApps)
+                val apps = state.batchableApps().distinctBy { it.packageName }
+                val except = apps.filter { it.packageName in allowed }.map { it.label }.sorted()
+                SettingsActionItem(stringResource(R.string.notification_batch_held_apps), when {
+                    except.isEmpty() -> stringResource(R.string.notification_batch_held_all)
+                    except.size <= 5 -> stringResource(R.string.notification_batch_held_except, except.joinToString(", "))
+                    else -> stringResource(R.string.notification_batch_held_count, apps.size - except.size, apps.size)
+                }, 0, 1, "notification_batch_held_apps", leading = { LauncherIcon(LauncherSymbol.Apps) }, onClick = onChooseApps)
             }
         }
     }
@@ -144,34 +146,46 @@ internal fun NotificationBatchingWaitingScreen(state: LauncherUiState, actions: 
     }
 }
 
-/** Apps whose notifications are never held; selection is by package, so every activity of an app counts. */
+private fun LauncherUiState.batchableApps() = allApps.filter { it.folderId == null && it.shortcut == null && !it.isWorkProfile &&
+    !it.isPrivateSpace && !it.isCloneProfile && !it.isLauncherSettings }
+
+/**
+ * Apps whose notifications are held. Only the unselected apps are stored, so new apps are held too.
+ * Selection is by package, so every activity of an app counts.
+ */
 @Composable
 internal fun NotificationBatchingAppsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit) {
     val allowed = state.settings.notificationBatching.allowedPackages.orEmpty()
     var selection by rememberSaveable { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    val selectedPackages = allowed.toMutableSet().apply {
+    val allowedPackages = allowed.toMutableSet().apply {
         selection.forEach { (pkg, on) -> if (on) add(pkg) else remove(pkg) }
     }.toSet()
-    val apps = state.allApps.filter { it.folderId == null && it.shortcut == null && !it.isWorkProfile &&
-        !it.isPrivateSpace && !it.isCloneProfile && !it.isLauncherSettings }
+    val apps = state.batchableApps()
+    fun setAll(held: Boolean) { selection = selection + apps.associate { it.packageName to !held } }
     val query = rememberTextFieldState()
-    SettingsScaffold(stringResource(R.string.notification_batch_allowed_apps), "notification_batch_apps", onBack,
+    SettingsScaffold(stringResource(R.string.notification_batch_held_apps), "notification_batch_apps", onBack,
         actions = {
             SettingsAppBarAction(text = stringResource(R.string.settings_save), onClick = {
-                actions.updateSettings { it.copy(notificationBatching = it.notificationBatching.copy(allowedPackages = selectedPackages)) }
+                actions.updateSettings { it.copy(notificationBatching = it.notificationBatching.copy(allowedPackages = allowedPackages)) }
                 onBack()
             }, enabled = LocalSettingsStorageState.current.canEdit)
         },
     ) { padding ->
         AppSelectionList(
-            apps = apps, selectedKeys = apps.filter { it.packageName in selectedPackages }.map { it.key }.toSet(), query = query,
-            onSelect = { app -> selection = selection + (app.packageName to (app.packageName !in selectedPackages)) },
+            apps = apps, selectedKeys = apps.filter { it.packageName !in allowedPackages }.map { it.key }.toSet(), query = query,
+            onSelect = { app -> selection = selection + (app.packageName to (app.packageName !in allowedPackages)) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             itemTagPrefix = "notification_batch_app",
         ) {
             item {
-                Text(stringResource(R.string.notification_batch_allowed_apps_description),
-                    Modifier.padding(horizontal = 8.dp, vertical = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.notification_batch_held_apps_description),
+                    Modifier.padding(start = 8.dp, top = 20.dp, end = 8.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item {
+                Row(Modifier.padding(bottom = 8.dp)) {
+                    TextButton(onClick = { setAll(true) }) { Text(stringResource(R.string.notification_batch_select_all)) }
+                    TextButton(onClick = { setAll(false) }) { Text(stringResource(R.string.notification_batch_deselect_all)) }
+                }
             }
         }
     }

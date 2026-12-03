@@ -3,6 +3,7 @@ package com.galaxyrio.gracelauncher
 import android.app.Notification
 import com.galaxyrio.gracelauncher.data.notifications.BatchCandidate
 import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
+import com.galaxyrio.gracelauncher.data.notifications.isMarkAsReadTitle
 import com.galaxyrio.gracelauncher.data.notifications.nextDelivery
 import com.galaxyrio.gracelauncher.data.notifications.shouldHold
 import java.time.LocalDateTime
@@ -51,8 +52,8 @@ class NotificationBatchingTest {
     private fun candidate(
         packageName: String = "mail.app", ownPackage: Boolean = false, currentUser: Boolean = true,
         ongoing: Boolean = false, category: String? = null, fullScreen: Boolean = false, media: Boolean = false,
-        hasText: Boolean = true,
-    ) = BatchCandidate(packageName, ownPackage, currentUser, ongoing, category, fullScreen, media, hasText)
+        hasText: Boolean = true, systemComponent: Boolean = false,
+    ) = BatchCandidate(packageName, ownPackage, currentUser, ongoing, category, fullScreen, media, hasText, systemComponent)
 
     @Test fun ordinaryNotificationsAreHeld() {
         assertTrue(shouldHold(candidate(), enabled))
@@ -74,6 +75,12 @@ class NotificationBatchingTest {
         assertFalse(shouldHold(candidate(ongoing = true), enabled))
         assertFalse(shouldHold(candidate(fullScreen = true), enabled))
         assertFalse(shouldHold(candidate(media = true), enabled))
+        assertFalse(shouldHold(candidate(systemComponent = true), enabled))
+    }
+
+    @Test fun markAsReadTitlesAreRecognizedExactly() {
+        listOf("Mark as read", " MARK READ ").forEach { assertTrue(it, isMarkAsReadTitle(it)) }
+        listOf("Mark as unread", "Read", "Archive", null).forEach { assertFalse("$it", isMarkAsReadTitle(it)) }
     }
 
     @Test fun ownOtherProfileAndBlankNotificationsAreDelivered() {
