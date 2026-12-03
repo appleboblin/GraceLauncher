@@ -7,10 +7,22 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.annotation.MainThread
+import com.galaxyrio.gracelauncher.data.DigitalWellbeingSettings
+import com.galaxyrio.gracelauncher.data.LauncherDatabase
+import com.galaxyrio.gracelauncher.data.UsageBreakerHistory
 import com.galaxyrio.gracelauncher.data.notifications.appNotifications
 import com.galaxyrio.gracelauncher.data.notifications.AppNotificationRanking
+import com.galaxyrio.gracelauncher.data.watchUsageBreaker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Keep only media-notification identity, not notification text, artwork or actions. */
 internal data class MediaNotificationRef(val key: String, val packageName: String, val token: MediaSession.Token)
@@ -63,6 +75,19 @@ internal val mediaNotifications = MediaNotificationStore()
 
 /** One system binding feeds app messages and media-notification visibility independently. */
 class MediaNotificationListener : NotificationListenerService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        // This binding keeps running while other apps are in use, which is when reminders are due.
+        scope.launch {
+            val history = UsageBreakerHistory()
+            LauncherDatabase.getInstance(this@MediaNotificationListener).settingsDao().observeSettings()
+                .map { DigitalWellbeingSettings.decode(it?.digitalWellbeingJson).breaker }.distinctUntilChanged()
+                .collectLatest { watchUsageBreaker(applicationContext, it, history) }
+        }
+    }
+
     override fun onListenerConnected() {
         // Bootstrap only after binding, so existing paused notifications survive a launcher restart.
         try {
@@ -102,6 +127,7 @@ class MediaNotificationListener : NotificationListenerService() {
     override fun onDestroy() {
         mediaNotifications.disconnected()
         appNotifications.disconnected()
+        scope.cancel()
         super.onDestroy()
     }
 }

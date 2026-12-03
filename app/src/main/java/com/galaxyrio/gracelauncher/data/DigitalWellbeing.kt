@@ -23,10 +23,13 @@ data class DigitalWellbeingSettings(
     val display: Set<UsageDisplay> = setOf(UsageDisplay.Day),
     val refresh: UsageRefresh = UsageRefresh.Daily,
     val hideZeroValues: Boolean = true,
+    /** Independent of [enabled]: reminders do not need usage labels or sorting. */
+    val breaker: UsageBreakerSettings = UsageBreakerSettings(),
 ) {
     fun encode(): String = JSONObject().put("enabled", enabled).put("showUsage", showUsage)
         .put("sortApps", sortApps).put("display", JSONArray(singleUsageDisplay(display).map { it.name }))
-        .put("refresh", refresh.name).put("hideZeroValues", hideZeroValues).toString()
+        .put("refresh", refresh.name).put("hideZeroValues", hideZeroValues)
+        .put("breaker", breaker.toJson()).toString()
 
     companion object {
         fun decode(value: String?): DigitalWellbeingSettings = runCatching {
@@ -36,7 +39,7 @@ data class DigitalWellbeingSettings(
                 json.optBoolean("sortApps", true), if (selected == null) setOf(UsageDisplay.Day) else
                     singleUsageDisplay((0 until selected.length()).mapNotNull { i -> UsageDisplay.entries.firstOrNull { it.name == selected.optString(i) } }.toSet()),
                 UsageRefresh.entries.firstOrNull { it.name == json.optString("refresh") } ?: UsageRefresh.Daily,
-                json.optBoolean("hideZeroValues", true))
+                json.optBoolean("hideZeroValues", true), UsageBreakerSettings.fromJson(json.optJSONObject("breaker")))
         }.getOrDefault(DigitalWellbeingSettings())
     }
 }

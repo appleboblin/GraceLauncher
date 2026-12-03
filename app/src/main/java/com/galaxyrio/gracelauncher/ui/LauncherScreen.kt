@@ -228,6 +228,9 @@ fun LauncherRoute(
         screenFlowPending = false
         viewModel.refreshProfiles()
     }
+    val postNotificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        screenFlowPending = false
+    }
     val tasksPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         screenFlowPending = false
         viewModel.refreshTasks()
@@ -446,6 +449,12 @@ fun LauncherRoute(
         openNotification = { key, revision ->
             viewModel.openNotification(key, revision).also { opened ->
                 if (!opened) Toast.makeText(context, R.string.notification_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        },
+        requestPostNotifications = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
+                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                launchScreenFlow { postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         },
         requestMediaAccess = {
