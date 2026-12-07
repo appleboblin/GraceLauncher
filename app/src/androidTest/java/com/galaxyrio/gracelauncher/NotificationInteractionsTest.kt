@@ -174,4 +174,11 @@ class NotificationInteractionsTest {
         assertEquals(edited, ShortcutsFoldersSettings.decode(edited.encode()))
         assertTrue(defaults.copy(notificationActions = false).notificationDirectReply)
     }
+
+    @Test fun summaryIconStyleSavesAndLoads() {
+        assertEquals(NotificationIconStyle.Follow, NotificationBatchingSettings.decode("{}").iconStyle)
+        NotificationIconStyle.entries.forEach { style ->
+            assertEquals(style, NotificationBatchingSettings.decode(NotificationBatchingSettings(iconStyle = style).encode()).iconStyle)
+        }
+    }
 }

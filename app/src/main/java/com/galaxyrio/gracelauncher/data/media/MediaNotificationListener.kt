@@ -7,8 +7,15 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.annotation.MainThread
+import com.galaxyrio.gracelauncher.data.LauncherDatabase
 import com.galaxyrio.gracelauncher.data.notifications.appNotifications
 import com.galaxyrio.gracelauncher.data.notifications.AppNotificationRanking
+import com.galaxyrio.gracelauncher.data.notifications.BatchDecision
+import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
+import com.galaxyrio.gracelauncher.data.notifications.notificationBatcher
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -63,12 +70,28 @@ internal val mediaNotifications = MediaNotificationStore()
 
 /** One system binding feeds app messages and media-notification visibility independently. */
 class MediaNotificationListener : NotificationListenerService() {
+    private val scope = MainScope()
+
+    override fun onCreate() {
+        super.onCreate()
+        notificationBatcher.attach(this)
+        // Batching decides synchronously on the main thread, so keep the settings in memory.
+        scope.launch {
+            LauncherDatabase.getInstance(this@MediaNotificationListener).settingsDao().observeSettings().collect { entity ->
+                notificationBatcher.settings = NotificationBatchingSettings.decode(entity?.notificationBatchingJson)
+            }
+        }
+    }
+
     override fun onListenerConnected() {
         // Bootstrap only after binding, so existing paused notifications survive a launcher restart.
         try {
             val notifications = activeNotifications.orEmpty().toList()
             mediaNotifications.connected(notifications)
             appNotifications.connected(notifications, appRanking(currentRanking), context = this) { key -> runCatching { cancelNotification(key) }.isSuccess }
+            notificationBatcher.snoozedNotifications = { snoozedNotifications.orEmpty().toList() }
+            notificationBatcher.connected(notifications)
+            notificationBatcher.reloadContent { key, duration -> runCatching { snoozeNotification(key, duration) }.isSuccess }
         } catch (_: RuntimeException) {
             mediaNotifications.disconnected()
             appNotifications.disconnected()
@@ -76,6 +99,18 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
+        // Batching goes first: a held notification must be snoozed before the system's delayed alert.
+        when (val decision = notificationBatcher.decide(sbn)) {
+            is BatchDecision.Hold -> {
+                if (runCatching { snoozeNotification(sbn.key, decision.durationMillis) }.isSuccess) {
+                    notificationBatcher.held(sbn)
+                    return
+                }
+                notificationBatcher.holdFailed(sbn.key)
+            }
+            BatchDecision.Cancel -> { runCatching { cancelNotification(sbn.key) }; return }
+            BatchDecision.Deliver -> Unit
+        }
         mediaNotifications.posted(sbn)
         // Publish content and its ranking together, without a transient normal/silent flash.
         appNotifications.posted(sbn, appRanking(rankingMap))
@@ -83,6 +118,7 @@ class MediaNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         mediaNotifications.removed(sbn.key)
         appNotifications.removed(sbn.key)
+        notificationBatcher.removed(sbn)
     }
     override fun onNotificationRankingUpdate(rankingMap: RankingMap) { appNotifications.ranking(appRanking(rankingMap)) }
     private fun appRanking(rankingMap: RankingMap?): (String) -> AppNotificationRanking = { key ->
@@ -99,10 +135,14 @@ class MediaNotificationListener : NotificationListenerService() {
             smartReplies = if (Build.VERSION.SDK_INT >= 29) ranking.smartReplies.map(CharSequence::toString) else emptyList(),
         )
     }
-    override fun onListenerDisconnected() { mediaNotifications.disconnected(); appNotifications.disconnected() }
+    override fun onListenerDisconnected() {
+        mediaNotifications.disconnected(); appNotifications.disconnected(); notificationBatcher.disconnected()
+    }
     override fun onDestroy() {
         mediaNotifications.disconnected()
         appNotifications.disconnected()
+        notificationBatcher.disconnected()
+        scope.cancel()
         super.onDestroy()
     }
 }
