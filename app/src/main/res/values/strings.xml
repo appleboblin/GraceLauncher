@@ -485,6 +485,9 @@
     <string name="usage_breaker_remove_time">Remove %1$s</string>
     <string name="usage_breaker_select_all">Select all</string>
     <string name="usage_breaker_deselect_all">Deselect all</string>
+    <string name="usage_breaker_show_during_dnd">Show during Do Not Disturb</string>
+    <string name="usage_breaker_show_during_dnd_summary">Pop up and vibrate even when Do Not Disturb is on, if the mode lets priority notifications through</string>
+    <string name="usage_breaker_dnd_channel">Usage breaker during Do Not Disturb</string>
     <string name="usage_value">%1$s · %2$s</string>
     <string name="settings_productivity_summary">At a glance, apps, and folders</string>
     <string name="settings_themes">Appearance</string>

@@ -27,11 +27,13 @@ data class UsageBreakerSettings(
     val packages: Set<String> = emptySet(),
     /** Minutes of screen time per app and day that trigger a reminder, sorted and distinct. */
     val minutes: List<Int> = DefaultUsageBreakerMinutes,
+    /** Reminders still pop up and vibrate when Do Not Disturb lets priority notifications through. */
+    val showDuringDnd: Boolean = false,
 ) {
     fun normalized() = copy(minutes = minutes.filter { it in UsageBreakerMinuteRange }.distinct().sorted())
 
     internal fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("packages", JSONArray(packages.sorted()))
-        .put("minutes", JSONArray(normalized().minutes))
+        .put("minutes", JSONArray(normalized().minutes)).put("showDuringDnd", showDuringDnd)
 
     companion object {
         internal fun fromJson(json: JSONObject?): UsageBreakerSettings {
@@ -39,7 +41,8 @@ data class UsageBreakerSettings(
             val minutes = json?.optJSONArray("minutes")
             return UsageBreakerSettings(json?.optBoolean("enabled", false) == true,
                 (0 until packages.length()).map(packages::optString).filter(String::isNotEmpty).toSet(),
-                if (minutes == null) DefaultUsageBreakerMinutes else (0 until minutes.length()).map { minutes.optInt(it) }).normalized()
+                if (minutes == null) DefaultUsageBreakerMinutes else (0 until minutes.length()).map { minutes.optInt(it) },
+                json?.optBoolean("showDuringDnd", false) == true).normalized()
         }
     }
 }
@@ -151,7 +154,7 @@ internal suspend fun watchUsageBreaker(context: Context, settings: UsageBreakerS
                 cursor = end
                 if (history.restarted) active.skipReached(end)
                 history.restarted = false
-                active.due(end)?.let { UsageBreakerNotification.show(context, it) }
+                active.due(end)?.let { UsageBreakerNotification.show(context, it, settings.showDuringDnd) }
                 active.untilNext(end)?.let { wait = minOf(wait, it + 1_000L) }
             } else tracker = null
         }
@@ -179,16 +182,22 @@ private fun UsageBreakerTracker.read(usage: UsageStatsManager, from: Long, to: L
 
 private object UsageBreakerNotification {
     private const val NotificationId = 0x7562
-    private const val ChannelId = "usage_breaker"
+    private const val ChannelId = "usage_breaker_reminders"
+    // A separate channel, because Android lets an app set Do Not Disturb bypass only when it creates a channel.
+    private const val DndChannelId = "usage_breaker_reminders_dnd"
 
-    fun show(context: Context, reminder: UsageReminder) {
+    fun show(context: Context, reminder: UsageReminder, showDuringDnd: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        // High importance shows it over the app in use; it stays silent.
-        manager.createNotificationChannel(NotificationChannel(ChannelId,
-            context.getString(R.string.usage_breaker), NotificationManager.IMPORTANCE_HIGH).apply {
+        val channelId = if (showDuringDnd) DndChannelId else ChannelId
+        // High importance shows it over the app in use. A short vibration, no sound.
+        manager.createNotificationChannel(NotificationChannel(channelId, context.getString(
+            if (showDuringDnd) R.string.usage_breaker_dnd_channel else R.string.usage_breaker), NotificationManager.IMPORTANCE_HIGH).apply {
             description = context.getString(R.string.usage_breaker_summary)
             setSound(null, null)
-            enableVibration(false)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 200)
+            // Honoured while Grace has notification access, which also grants Do Not Disturb access.
+            setBypassDnd(showDuringDnd)
         })
         val label = runCatching {
             context.packageManager.run { getApplicationLabel(getApplicationInfo(reminder.packageName, 0)).toString() }
@@ -197,13 +206,12 @@ private object UsageBreakerNotification {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClass(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = NotificationCompat.Builder(context, ChannelId)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ms_hourglass_empty)
             .setContentTitle(context.getString(R.string.usage_breaker_title, usageBreakerDuration(reminder.minutes), label))
             .setContentText(context.getString(R.string.usage_breaker_text))
             .setContentIntent(home)
             .setAutoCancel(true)
-            .setTimeoutAfter(2 * 60_000L)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
         runCatching { manager.notify(NotificationId, notification) }

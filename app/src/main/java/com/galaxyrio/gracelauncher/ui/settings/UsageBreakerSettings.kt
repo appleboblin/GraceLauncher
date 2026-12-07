@@ -71,6 +71,13 @@ internal fun UsageBreakerSettingsScreen(state: LauncherUiState, actions: Launche
                     else -> stringResource(R.string.usage_breaker_app_count, apps.size, all.size)
                 }, 0, 1, "usage_breaker_apps", leading = { LauncherIcon(LauncherSymbol.Apps) }, onClick = onChooseApps)
             }
+            item {
+                SettingsToggleItem(stringResource(R.string.usage_breaker_show_during_dnd),
+                    stringResource(R.string.usage_breaker_show_during_dnd_summary), settings.showDuringDnd, 0, 1,
+                    "usage_breaker_show_during_dnd", leading = { LauncherIcon(LauncherSymbol.Notifications) }) { show ->
+                    actions.updateBreaker { it.copy(showDuringDnd = show) }
+                }
+            }
             item { SettingsHeading(stringResource(R.string.usage_breaker_times)) }
             val times = settings.minutes
             if (times.isEmpty()) item {

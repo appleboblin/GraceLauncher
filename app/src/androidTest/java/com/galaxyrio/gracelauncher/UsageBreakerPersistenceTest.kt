@@ -6,7 +6,7 @@ import org.junit.Test
 
 class UsageBreakerPersistenceTest {
     @Test fun settingsSurviveStorageAndOldDataDefaultsToOff() {
-        val settings = DigitalWellbeingSettings(breaker = UsageBreakerSettings(true, setOf("video", "social"), listOf(3, 7)))
+        val settings = DigitalWellbeingSettings(breaker = UsageBreakerSettings(true, setOf("video", "social"), listOf(3, 7), showDuringDnd = true))
         assertEquals(settings, DigitalWellbeingSettings.decode(settings.encode()))
         assertEquals(UsageBreakerSettings(), DigitalWellbeingSettings.decode("""{"enabled":true}""").breaker)
         // Removing every time is a choice, not missing data.
