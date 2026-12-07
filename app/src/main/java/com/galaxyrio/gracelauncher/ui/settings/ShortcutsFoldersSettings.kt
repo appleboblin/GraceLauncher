@@ -1,5 +1,7 @@
 package com.galaxyrio.gracelauncher.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
@@ -37,60 +39,68 @@ internal fun ShortcutsFoldersSettingsScreen(uiState: LauncherUiState, actions: L
 
     SettingsScaffold(stringResource(R.string.popups_title), "shortcuts_folders_settings", onBack) { padding ->
         SettingsList(padding) {
-            item {
+            animatedSettingsItem("shortcuts_folders_enabled") {
                 SettingsFeatureBanner(stringResource(R.string.shortcuts_folders_enable), settings.enabled, "shortcuts_folders_enabled") { value ->
                     update { it.copy(enabled = value) }
                 }
             }
-            if (!uiState.media.hasAccess) item {
-                SettingsActionItem(stringResource(R.string.notification_allow), stringResource(R.string.media_access_required),
-                    0, 1, "notifications_access", leading = { LauncherIcon(LauncherSymbol.Notifications) }) { requestAccess = true }
-                Spacer(Modifier.height(12.dp))
+            if (!uiState.media.hasAccess) animatedSettingsItem("notifications_access") {
+                Column {
+                    SettingsActionItem(stringResource(R.string.notification_allow), stringResource(R.string.media_access_required),
+                        0, 1, "notifications_access", leading = { LauncherIcon(LauncherSymbol.Notifications) }) { requestAccess = true }
+                    Spacer(Modifier.height(12.dp))
+                }
             }
-            item { SettingsHeading(stringResource(R.string.popup_notifications_heading)) }
-            item {
+            animatedSettingsItem("notifications_heading") { SettingsHeading(stringResource(R.string.popup_notifications_heading)) }
+            animatedSettingsItem("popup_silent") {
                 NotificationDisplayItem(stringResource(R.string.popup_silent_notifications),
-                    settings.silentNotifications, settings.enabled, 0, 6, "popup_silent") { mode ->
+                    settings.silentNotifications, settings.enabled, 0, 7, "popup_silent") { mode ->
                     update { it.copy(silentNotifications = mode) }
                 }
             }
-            item {
+            animatedSettingsItem("popup_normal") {
                 NotificationDisplayItem(stringResource(R.string.popup_normal_notifications),
-                    settings.normalNotifications, settings.enabled, 1, 6, "popup_normal") { mode ->
+                    settings.normalNotifications, settings.enabled, 1, 7, "popup_normal") { mode ->
                     update { it.copy(normalNotifications = mode) }
                 }
             }
-            item {
+            animatedSettingsItem("popup_notification_actions") {
                 SettingsToggleItem(stringResource(R.string.popup_notification_actions), null,
-                    settings.notificationActions, 2, 6, "popup_notification_actions", enabled = settings.enabled) { value ->
+                    settings.notificationActions, 2, 7, "popup_notification_actions", enabled = settings.enabled) { value ->
                     update { it.copy(notificationActions = value) }
                 }
             }
-            item {
+            animatedSettingsItem("popup_notification_direct_reply") {
                 SettingsToggleItem(stringResource(R.string.popup_notification_direct_reply), null,
-                    settings.notificationDirectReply, 3, 6, "popup_notification_direct_reply", enabled = settings.enabled) { value ->
+                    settings.notificationDirectReply, 3, 7, "popup_notification_direct_reply", enabled = settings.enabled) { value ->
                     update { it.copy(notificationDirectReply = value) }
                 }
             }
-            item {
+            animatedSettingsItem("popup_notification_suggested_replies") {
                 SettingsToggleItem(stringResource(R.string.popup_notification_suggested_replies), null,
-                    settings.notificationSuggestedReplies, 4, 6, "popup_notification_suggested_replies", enabled = settings.enabled) { value ->
+                    settings.notificationSuggestedReplies, 4, 7, "popup_notification_suggested_replies", enabled = settings.enabled) { value ->
                     update { it.copy(notificationSuggestedReplies = value) }
                 }
             }
-            item {
+            animatedSettingsItem("popup_notification_progress") {
                 SettingsToggleItem(stringResource(R.string.popup_notification_progress), null,
-                    settings.notificationProgress, 5, 6, "popup_notification_progress", enabled = settings.enabled) { value ->
+                    settings.notificationProgress, 5, 7, "popup_notification_progress", enabled = settings.enabled) { value ->
                     update { it.copy(notificationProgress = value) }
                 }
             }
-            item { SettingsHeading(stringResource(R.string.popup_gestures_heading)) }
-            item {
+            animatedSettingsItem("popup_hide_during_dnd") {
+                SettingsToggleItem(stringResource(R.string.popup_hide_during_dnd), stringResource(R.string.popup_hide_during_dnd_summary),
+                    settings.hideDuringDnd, 6, 7, "popup_hide_during_dnd", enabled = settings.enabled) { value ->
+                    update { it.copy(hideDuringDnd = value) }
+                }
+            }
+            animatedSettingsItem("popup_gestures_heading") { SettingsHeading(stringResource(R.string.popup_gestures_heading)) }
+            animatedSettingsItem("open_list_gesture") {
                 SettingsActionItem(stringResource(R.string.popup_list_gesture), null, 0, 2, "open_list_gesture") {
                     navigate(SettingsPage.ListPopupGestures)
                 }
             }
-            item {
+            animatedSettingsItem("open_inside_popup_gesture") {
                 SettingsActionItem(stringResource(R.string.popup_inside_gesture), null, 1, 2, "open_inside_popup_gesture") {
                     navigate(SettingsPage.InsidePopupGestures)
                 }
@@ -124,13 +134,16 @@ internal fun PopupGestureSettingsScreen(uiState: LauncherUiState, actions: Launc
     SettingsScaffold(stringResource(title), "popup_gestures_${scope.name}", onBack) { padding ->
         SettingsList(padding) {
             PopupGesture.entries.forEach { gesture ->
-                item("popup_gesture:${gesture.id}") {
+                animatedSettingsItem("popup_gesture:${gesture.id}") {
                     val options = settings.gesture(gesture, scope).normalized()
                     val order = if (scope == PopupGestureScope.InsidePopup) options.order
                         else options.order - PopupGestureAction.DismissNotification
                     // The list height is fixed, so follow the confirm row's real height when text wraps or scales.
                     val density = LocalDensity.current
                     var confirmHeight by remember { mutableStateOf(80.dp) }
+                    val showConfirm = PopupGestureAction.DismissAllNotifications in options.selected
+                    val confirmSpace by animateDpAsState(if (showConfirm) confirmHeight else 0.dp,
+                        MaterialTheme.motionScheme.defaultSpatialSpec(), label = "dismissConfirmationHeight")
                     Column {
                         Text(stringResource(when (gesture) {
                             PopupGesture.SwipeLeft -> R.string.grace_button_swipe_left
@@ -151,11 +164,10 @@ internal fun PopupGestureSettingsScreen(uiState: LauncherUiState, actions: Launc
                                 value.copy(selected = if (checked) value.selected + action else value.selected - action)
                             } },
                             onReorder = { order -> update(gesture) { it.copy(order = order) } },
-                            modifier = Modifier.height(64.dp * order.size + 2.dp * (order.size - 1) +
-                                if (PopupGestureAction.DismissAllNotifications in options.selected) confirmHeight else 0.dp),
+                            modifier = Modifier.height(64.dp * order.size + 2.dp * (order.size - 1) + confirmSpace),
                             containerColor = MaterialTheme.colorScheme.surfaceBright,
                             fieldSupportingContent = { action ->
-                                if (action == PopupGestureAction.DismissAllNotifications && action in options.selected) {
+                                if (action == PopupGestureAction.DismissAllNotifications) AnimatedVisibility(showConfirm) {
                                     Box(Modifier.heightIn(min = 80.dp).onSizeChanged { confirmHeight = with(density) { it.height.toDp() } }
                                         .padding(start = 40.dp, end = 8.dp),
                                         contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -166,10 +178,11 @@ internal fun PopupGestureSettingsScreen(uiState: LauncherUiState, actions: Launc
                                     }
                                 }
                             })
-                        if (gesture == PopupGesture.DoubleTap && options.selected.isNotEmpty()) Text(
-                            stringResource(R.string.popup_double_tap_delay),
-                            Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("popup_double_tap_delay"),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (gesture == PopupGesture.DoubleTap) AnimatedVisibility(options.selected.isNotEmpty()) {
+                            Text(stringResource(R.string.popup_double_tap_delay),
+                                Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("popup_double_tap_delay"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

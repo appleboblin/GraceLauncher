@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -74,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -110,9 +110,11 @@ import com.galaxyrio.gracelauncher.ui.components.LocalAppTransitions
 import com.galaxyrio.gracelauncher.ui.components.LocalHomeAnimationTarget
 import com.galaxyrio.gracelauncher.ui.components.LauncherLayout
 import com.galaxyrio.gracelauncher.ui.components.LocalListAppearance
-import com.galaxyrio.gracelauncher.ui.components.stableStatusBarInset
+import com.galaxyrio.gracelauncher.ui.components.desktopBottomInset
 import com.galaxyrio.gracelauncher.ui.components.rememberLauncherSystemBars
+import com.galaxyrio.gracelauncher.ui.components.stableStatusBarInset
 import com.galaxyrio.gracelauncher.ui.components.statusBarContentFade
+import com.galaxyrio.gracelauncher.ui.search.rememberSearchBackProgress
 import com.galaxyrio.gracelauncher.platform.AppLaunchTransition
 import com.galaxyrio.gracelauncher.platform.DefaultHome
 import com.galaxyrio.gracelauncher.platform.ClockLauncher
@@ -157,6 +159,9 @@ import com.galaxyrio.gracelauncher.ui.theme.WallpaperBlur
 import com.galaxyrio.gracelauncher.ui.widgets.LocalWidgetHost
 import com.galaxyrio.gracelauncher.ui.widgets.rememberWidgetHost
 import com.galaxyrio.gracelauncher.ui.theme.wallpaperTint
+import com.galaxyrio.gracelauncher.ui.components.LocalNotificationShadeBlur
+import com.galaxyrio.gracelauncher.ui.components.NotificationShadeBlurSurface
+import com.galaxyrio.gracelauncher.ui.components.rememberNotificationShadeBlur
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -896,7 +901,7 @@ internal fun LauncherScreen(
     LaunchedEffect(drawerOpen, workFolder, uiState.settings.workProfile.display) {
         if (!drawerOpen || workFolder == null || uiState.settings.workProfile.display != PrivateSpaceDisplay.List) workListOpen = false
     }
-    val backProgress = remember { Animatable(0f) }
+    val drawerBack = remember { Animatable(0f) }
     val homeListMotion = remember { HomeListMotion(drawerOpen) }
     var settingsBarBackground by remember { mutableStateOf(SettingsSystemBarBackground.Surface) }
     val wallpaperSettings = settingsBarBackground == SettingsSystemBarBackground.Wallpaper ||
@@ -967,20 +972,23 @@ internal fun LauncherScreen(
         selectedLetter = null
         drawerState.requestScrollToItem(0)
     }
-    PredictiveBackHandler(enabled = buttonTransition == null && (overlay == LauncherOverlay.Search || (overlay == null && drawerOpen && homeEnabled))) { events ->
-        val fromSearch = overlay == LauncherOverlay.Search
-        try {
-            events.collect { backProgress.snapTo(it.progress) }
-            backProgress.animateTo(1f, tween(180))
-            if (fromSearch) overlay = null else {
-                // The predictive gesture already completed the same upward exit.
-                homeListMotion.snapTo(drawerOpen = false)
-                drawerOpen = false
-            }
+    val searchBackProgress = if (searching) rememberSearchBackProgress(
+        onStart = { buttonTransition = null },
+        onDismiss = {
+            overlay = null
             selectedLetter = null
-            backProgress.snapTo(0f)
+        },
+    ) else 0f
+    PredictiveBackHandler(enabled = buttonTransition == null && overlay == null && drawerOpen && homeEnabled) { events ->
+        try {
+            events.collect { drawerBack.snapTo(it.progress) }
+            drawerBack.animateTo(1f, tween(180))
+            homeListMotion.snapTo(drawerOpen = false)
+            drawerOpen = false
+            selectedLetter = null
+            drawerBack.snapTo(0f)
         } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) { backProgress.animateTo(0f, tween(180)) }
+            withContext(NonCancellable) { drawerBack.animateTo(0f, tween(180)) }
             throw cancelled
         }
     }
@@ -1157,16 +1165,18 @@ internal fun LauncherScreen(
         is LauncherOverlay.Folder -> current.reveal
         else -> null
     }
-    val drawerBackProgress = if (drawerOpen && overlay == null) backProgress.value else 0f
+    val drawerBackProgress = if (drawerOpen && overlay == null) drawerBack.value else 0f
     val drawerVisibility = homeListMotion.drawer.value.x * (1f - drawerBackProgress)
     val homeVisibility = if (drawerBackProgress > 0f) 1f - drawerVisibility else homeListMotion.home.value.x
     val homeLift = if (drawerBackProgress > 0f) drawerVisibility else homeListMotion.home.value.y
     val drawerLift = homeListMotion.drawer.value.y - drawerBackProgress
     val pageLiftDistance = with(LocalDensity.current) { 24.dp.toPx() }
+    val wallpaperEffectsOnHome = uiState.settings.listAppearance.wallpaperEffectsOnHome
     val wallpaperEffectVisibility = when {
+        wallpaperEffectsOnHome -> 1f
         searchTransition != null -> searchTransition.searchBackground
         drawerTransition != null -> drawerTransition.fraction
-        searching -> searchAlpha * (1f - backProgress.value)
+        searching -> lerp(searchAlpha, drawerVisibility, searchBackProgress)
         fullScreen -> 0f
         else -> drawerVisibility
     }
@@ -1249,24 +1259,32 @@ internal fun LauncherScreen(
     }
     val homeGestureRadius = with(LocalDensity.current) { 24.dp.toPx() }
     val widgetHost = rememberWidgetHost()
+    val shadeBlur = rememberNotificationShadeBlur(popupSettings, visible = !fullScreen &&
+        buttonTransition == null && drawerTransition == null)
     CompositionLocalProvider(LocalLauncherAppearance provides appearance, LocalListAppearance provides uiState.settings.listAppearance,
         LocalHapticFeedback provides haptics, LocalWidgetHost provides widgetHost,
         LocalPopupGestureSettings provides popupSettings,
+        LocalNotificationShadeBlur provides shadeBlur.takeIf { drawerOpen },
         LocalSettingsSystemBarBackground provides { settingsBarBackground = it }) {
+      NotificationShadeBlurSurface(shadeBlur, popupSettings.indicatorStyle.shadeBlurRadius.dp, Modifier.fillMaxSize())
       // One wallpaper treatment serves both transparent search and the alphabetical app list.
       val revealDimAlpha = if (drawerTransition != null && uiState.settings.dimWallpaper)
           uiState.settings.wallpaperDimAmount.coerceIn(0, 100) / 100f else dimAlpha
-      Box(Modifier.fillMaxSize().graceReveal(drawerTransition, reveal = true).background(wallpaperTint.copy(alpha = revealDimAlpha)))
+      Box(Modifier.fillMaxSize().graceReveal(drawerTransition.takeUnless { wallpaperEffectsOnHome }, reveal = true)
+          .background(wallpaperTint.copy(alpha = revealDimAlpha)))
       CompositionLocalProvider(LocalFontShadowEnabled provides true,
-          LocalLauncherInputEnabled provides (!fullScreen && !editingHome && backProgress.value == 0f && buttonTransition == null)) {
+          LocalLauncherInputEnabled provides (!fullScreen && !editingHome && drawerBackProgress == 0f && buttonTransition == null)) {
       BoxWithConstraints(
         // Settings can reveal this retained page during a predictive root back.
         // It remains non-interactive and absent from accessibility while covered.
         modifier = Modifier.fillMaxSize()
             .nestedScroll(statusBarPull)
-            .retainedPage(visible = !fullScreen || isSettings || backProgress.value > 0f || searchTransition != null)
-            .then(if (fullScreen || backProgress.value > 0f || buttonTransition != null) Modifier.clearAndSetSemantics {} else Modifier)
-            .graphicsLayer { alpha = if (searching) searchTransition?.let { 1f - it.searchBackground } ?: backProgress.value else 1f }
+            .retainedPage(visible = !fullScreen || isSettings || searchBackProgress > 0f || searchTransition != null)
+            .then(if (fullScreen || drawerBackProgress > 0f || buttonTransition != null) Modifier.clearAndSetSemantics {} else Modifier)
+            .graphicsLayer {
+                alpha = if (searching) searchTransition?.let { 1f - it.searchBackground } ?: searchBackProgress else 1f
+                translationY = if (searching && searchTransition == null) -pageLiftDistance * (1f - searchBackProgress) else 0f
+            }
             .then(if (drawerTransition == null) Modifier.background(homeScrim) else Modifier)
             // The lists extend behind both system bars. Insets belong to their
             // scrollable content, not a parent that clips the whole viewport.
@@ -1274,7 +1292,7 @@ internal fun LauncherScreen(
             .then(if (popupReveal?.dragging == false) Modifier.clearAndSetSemantics {} else Modifier),
     ) {
         val statusBarHeight = stableStatusBarInset()
-        val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+        val bottomInset = desktopBottomInset()
         val safeHeight = (maxHeight - statusBarHeight - bottomInset).coerceAtLeast(0.dp)
         val regularHomeTop = (safeHeight * if (safeHeight < 600.dp) 0.12f else 0.32f).coerceIn(24.dp, 320.dp)
         // Variable sections extend below the clock; they never reposition the home anchor.
@@ -1300,7 +1318,7 @@ internal fun LauncherScreen(
                 DateAction.NewTask -> actions.newTask()
             }
         }
-        CompositionLocalProvider(LocalHomeAnimationTarget provides true) {
+        CompositionLocalProvider(LocalHomeAnimationTarget provides true, LocalNotificationShadeBlur provides shadeBlur.takeUnless { drawerOpen }) {
           HorizontalPager(
             state = homePager, beyondViewportPageCount = 1,
             userScrollEnabled = homeEnabled && uiState.settings.widgetScreen.enabled &&
@@ -1376,7 +1394,8 @@ internal fun LauncherScreen(
         AppDrawerScreen(
             model = model,
             folderApps = (uiState.folders + listOfNotNull(workFolder, privateFolder, recentFolder)).associate { it.id to uiState.folderItem(it) },
-            notificationsFor = { uiState.notificationPreviewsFor(it) },
+            notificationsFor = { uiState.notificationsFor(it, expanded = false) },
+            folderNotificationPreviews = uiState::notificationPreviewsFor,
             appStackContent = { stack -> if (stack.isWidgetStack) com.galaxyrio.gracelauncher.ui.widgets.WidgetStack(stack, uiState,
                 enabled = drawerOpen && overlay == null && !systemActionAccess && buttonTransition == null,
                 onLongPress = { editFolder(stack) }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -1434,6 +1453,8 @@ internal fun LauncherScreen(
         if (!editingHome) AlphabetRail(
             includeHome = homeEnabled,
             enabled = !homePager.isScrollInProgress && !editingWidgetScreen && !editingHomeContent,
+            // Settings, search and other overlays sit on top of the rail and keep their own back swipe.
+            blockBackGesture = overlay == null && uiState.settings.homeGestures.blockAlphabetBackSwipe,
             alphabet = alphabet,
             leftTouchEnabled = uiState.settings.listAppearance.leftAlphabet,
             letters = model.letters,
@@ -1462,7 +1483,7 @@ internal fun LauncherScreen(
             doubleTapIntervalMs = uiState.settings.homeGestures.doubleTapIntervalMs,
             onDoubleTap = if (uiState.settings.homeGestures.enabled && uiState.settings.homeGestures.alphabetDoubleTap.active &&
                 !uiState.isLoadingSettings && !uiState.settingsLoadFailed && overlay == null &&
-                !systemActionAccess && buttonTransition == null && backProgress.value == 0f) { position ->
+                !systemActionAccess && buttonTransition == null && drawerBackProgress == 0f) { position ->
                 val radius = homeGestureRadius
                 val origin = GraceButtonOrigin(Rect(position.x - radius, position.y - radius, position.x + radius, position.y + radius))
                 performGestureAction(uiState.settings.homeGestures.alphabetDoubleTap, origin, fromButton = false)
@@ -1476,6 +1497,7 @@ internal fun LauncherScreen(
             GraceButton(settings = uiState.settings.graceButton, editing = editingHome && !drawerOpen,
                 size = buttonBounds.size.dp,
                 artwork = uiState.graceButtonApp?.icon.takeIf { GraceButtonIcon.key in uiState.itemIcons },
+                trayShadowDesign = uiState.graceButtonApp?.trayShadowDesign,
                 design = GraceButtonIcon.choice(uiState.itemIcons[GraceButtonIcon.key]).design ?: GraceButtonIcon.defaults,
                 enabled = overlay == null && !systemActionAccess && buttonTransition == null,
                 hidden = searchTransition != null || drawerTransition != null,
@@ -1490,7 +1512,7 @@ internal fun LauncherScreen(
           favoritesSurface = !drawerOpen,
           overlay = overlay, uiState = uiState, actions = screenActions, onChange = { overlay = it },
           onLaunchApp = onLaunchApp, onToggleFavorite = onToggleFavorite, onRequestCalendar = onDateClick,
-          searchBackProgress = backProgress.value,
+          searchBackProgress = searchBackProgress,
           searchEnterAlpha = searchAlpha, searchQuery = searchQuery,
           searchTransition = searchTransition,
       )

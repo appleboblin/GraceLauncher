@@ -36,9 +36,6 @@ import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -120,9 +117,10 @@ import com.galaxyrio.gracelauncher.ui.components.AppStack
 import com.galaxyrio.gracelauncher.ui.components.LauncherLayout
 import com.galaxyrio.gracelauncher.ui.components.horizontalPadding
 import com.galaxyrio.gracelauncher.ui.components.stableStatusBarInset
+import com.galaxyrio.gracelauncher.ui.components.desktopBottomInset
 import com.galaxyrio.gracelauncher.ui.components.eventRemainingText
 import com.galaxyrio.gracelauncher.ui.theme.LocalLauncherAppearance
-import com.galaxyrio.gracelauncher.ui.theme.rememberBatteryPercent
+import com.galaxyrio.gracelauncher.ui.theme.rememberBatteryState
 import com.galaxyrio.gracelauncher.ui.theme.resolvedFontColor
 import com.galaxyrio.gracelauncher.ui.weather.HomeWeather
 import com.galaxyrio.gracelauncher.ui.widgets.HomeWidget
@@ -238,7 +236,7 @@ fun HomeScreen(
     val drag: (Float) -> Unit = { delta -> if (delta != 0f) dragged = true; reorder.drag(delta) }
     val doubleTapSlop = remember(context, density) { android.view.ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat() }
     val minimumTop = stableStatusBarInset() + 8.dp
-    val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    val bottomInset = desktopBottomInset()
     LaunchedEffect(editingLayout, homeLayout.homeOrder) {
         baselinePinned = true
         if (editingLayout && !homeLayout.baselineEnabled) listState.scrollToItem(0)
@@ -401,6 +399,7 @@ fun HomeScreen(
                             agendaEvents = if (uiState.settings.calendarAgenda) uiState.events else emptyList(),
                             tasks = uiState.tasks.tasks, showTasks = uiState.settings.calendar.tasksOrg.enabled,
                             taskPreferences = uiState.settings.calendar.tasksOrg,
+                            taskDaysAhead = uiState.settings.calendar.daysAhead,
                             onTaskClick = { onDateClick() },
                             calendarAboveClock = uiState.settings.calendarAboveClock,
                             deprioritizeAllDay = uiState.settings.calendar.deprioritizeAllDay,
@@ -460,7 +459,7 @@ fun HomeScreen(
                                 usageText = favoriteUsageLabel(app, uiState),
                                 onSwipeRight = { onAppShortcuts(app, it) }, gestures = rowGestures,
                                 highlighted = highlightedAppKey == app.key,
-                                notifications = uiState.notificationPreviewsFor(app),
+                                notifications = uiState.notificationsFor(app, expanded = false),
                                 showLabel = uiState.settings.listAppearance.showNames(favorites = true),
                                 categoryIcon = categoryIcon)
                         }
@@ -523,7 +522,7 @@ internal fun LegacyHomeClockHeader(
     val clockVisible = showClock && visibility.showClock
     val weekdayVisible = showCalendar && visibility.showWeekday
     val dateVisible = showCalendar && visibility.showDate
-    val battery = if (showCalendar && showBattery && visibility.showBattery) rememberBatteryPercent() else null
+    val battery = if (showCalendar && showBattery && visibility.showBattery) rememberBatteryState() else null
     val visibleWeather = weather?.takeIf { visibility.showWeather && it.temperature != null }
     val colors = ClockColorPart.entries.associateWith { resolvedFontColor(clockStyle.colors[it], onWallpaper = true) }
     val digitColors = listOf(ClockColorPart.HourTens, ClockColorPart.HourOnes, ClockColorPart.MinuteTens, ClockColorPart.MinuteOnes,
@@ -617,10 +616,10 @@ internal fun LegacyHomeClockHeader(
                         )
                         if (battery != null) {
                             if (calendarText.isNotEmpty()) Spacer(Modifier.width(8.dp))
-                            Text("$battery%", Modifier.alignByBaseline().then(if (interactive) Modifier.combinedClickable(
+                            Text("${battery.percent}%", Modifier.alignByBaseline().then(if (interactive) Modifier.combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() }, indication = null,
                                 onClick = {}, onLongClick = onLongClick,
-                            ) else Modifier), color = colors.getValue(ClockColorPart.Battery), style = dateStyle)
+                            ) else Modifier), color = batteryWarningColor(battery) ?: colors.getValue(ClockColorPart.Battery), style = dateStyle)
                         }
                         if (visibleWeather != null) {
                             if (smallClockVisible || calendarText.isNotEmpty() || battery != null) Spacer(Modifier.width(10.dp))
