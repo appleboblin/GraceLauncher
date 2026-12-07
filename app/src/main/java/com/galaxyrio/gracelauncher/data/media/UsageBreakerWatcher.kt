@@ -22,11 +22,14 @@ internal class UsageBreakerWatcher {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val history = UsageBreakerHistory()
     private var job: Job? = null
+    private var owner: Context? = null
 
+    /** Starts watching for [service]; a later start, from another listener instance, takes over. */
     @Synchronized
-    fun start(context: Context) {
+    fun start(service: Context) {
         job?.cancel()
-        val appContext = context.applicationContext
+        owner = service
+        val appContext = service.applicationContext
         job = scope.launch {
             LauncherDatabase.getInstance(appContext).settingsDao().observeSettings()
                 .map { DigitalWellbeingSettings.decode(it?.digitalWellbeingJson).breaker }.distinctUntilChanged()
@@ -34,10 +37,16 @@ internal class UsageBreakerWatcher {
         }
     }
 
+    /**
+     * Stops watching only if [service] is the one that started it. When the system rebinds the
+     * listener, the old instance can be destroyed after the new one has already started.
+     */
     @Synchronized
-    fun stop() {
+    fun stop(service: Context) {
+        if (owner !== service) return
         job?.cancel()
         job = null
+        owner = null
     }
 }
 

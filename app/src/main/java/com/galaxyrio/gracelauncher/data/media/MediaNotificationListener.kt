@@ -102,7 +102,7 @@ class MediaNotificationListener : NotificationListenerService() {
     }
     override fun onListenerDisconnected() { mediaNotifications.disconnected(); appNotifications.disconnected() }
     override fun onDestroy() {
-        usageBreakerWatcher.stop()
+        usageBreakerWatcher.stop(this)
         mediaNotifications.disconnected()
         appNotifications.disconnected()
         super.onDestroy()
