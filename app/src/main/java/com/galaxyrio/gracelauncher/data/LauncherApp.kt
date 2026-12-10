@@ -72,9 +72,21 @@ private val sortKeys = object : LinkedHashMap<String, String>(64, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 512
 }
 
-/** One cached key drives both the A–Z section and the order within it. */
-@Synchronized
-fun appSortKey(label: String): String = sortKeys.getOrPut(label) {
+/**
+ * One cached key drives both the A–Z section and the order within it.
+ *
+ * The cache lock is held only for lookups and inserts. Romanizing a non-Latin label can take
+ * seconds the first time ICU loads its rules; holding the cache lock during that made the main
+ * thread wait, even for ASCII labels, and caused input-dispatch ANRs.
+ */
+fun appSortKey(label: String): String {
+    synchronized(sortKeys) { sortKeys[label] }?.let { return it }
+    val key = computeAppSortKey(label)
+    synchronized(sortKeys) { sortKeys[label] = key }
+    return key
+}
+
+private fun computeAppSortKey(label: String): String {
     val normalized = romanizeRussianLabel(Normalizer.normalize(label.trim(), Normalizer.Form.NFKC))
     val romanized = when {
         normalized.all { it.code < 128 } -> normalized
@@ -86,10 +98,12 @@ fun appSortKey(label: String): String = sortKeys.getOrPut(label) {
     // Android 9 has no public Transliterator. Its native Chinese index still
     // supplies pinyin initials; other untransliterated scripts retain a letter
     // section instead of all being dumped into '#'. No hidden API or font table.
-    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P && folded.isNotEmpty() &&
+    return if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P && folded.isNotEmpty() &&
         Character.UnicodeScript.of(folded.codePointAt(0)) == Character.UnicodeScript.HAN
     ) {
-        val bucket = legacyChineseIndex.getBucket(legacyChineseIndex.getBucketIndex(folded))?.label.orEmpty()
+        val bucket = synchronized(legacyChineseIndex) {
+            legacyChineseIndex.getBucket(legacyChineseIndex.getBucketIndex(folded))?.label.orEmpty()
+        }
         if (bucket.length == 1 && bucket[0] in 'A'..'Z') bucket.lowercase(Locale.ROOT) + folded else folded
     } else folded
 }
@@ -103,6 +117,8 @@ private object RomanizedLabels {
     // Han uses pinyin; kana, Hangul, Cyrillic, Greek, etc. use ICU's script
     // transliterations. Latin-ASCII also handles accents, ligatures and stroke letters.
     private val transliterator = runCatching { Transliterator.getInstance("Any-Latin; Latin-ASCII") }.getOrNull()
+    // Only non-ASCII labels reach here, so only they wait for each other on the shared instance.
+    @Synchronized
     fun transform(label: String): String = transliterator?.transliterate(label) ?: label
 }
 
