@@ -32,6 +32,8 @@ data class AppNotification(
     val canOpen: Boolean,
     val icon: Icon? = null,
     val silent: Boolean = false,
+    /** Do Not Disturb would keep this notification from interrupting. */
+    val blockedByDnd: Boolean = false,
     val originalTitle: String = title,
     val originalText: String = text,
     val actions: List<AppNotificationAction> = emptyList(),
@@ -39,6 +41,7 @@ data class AppNotification(
     val progress: NotificationProgress? = null,
     /** Name of the app that posted it. Filled only where the row does not already name that app. */
     val sourceLabel: String = "",
+    val badgeCount: Int = 1,
 )
 
 /** Both projections are prepared once when the notification arrives; toggling needs no system query. */
@@ -76,6 +79,7 @@ internal fun stripSenderFromTitle(title: String, text: String): String {
 data class NotificationAppId(val packageName: String, val user: UserHandle)
 
 internal data class AppNotificationRanking(val visible: Boolean = true, val silent: Boolean = false,
+    val blockedByDnd: Boolean = false,
     val importance: Int = NotificationManager.IMPORTANCE_DEFAULT,
     val smartActions: List<Notification.Action> = emptyList(),
     val smartReplies: List<String> = emptyList()) {
@@ -218,7 +222,7 @@ internal class AppNotificationStore {
             if (!ranking.visible) null else {
                 val interactions = notificationInteractions(entry.actions, ranking, entry.allowSystemActions, entry.interactions)
                 val updated = entry.copy(interactions = interactions, display = entry.display.copy(
-                    silent = ranking.silent,
+                    silent = ranking.silent, blockedByDnd = ranking.blockedByDnd,
                     revision = if (entry.interactions.sameTargets(interactions)) entry.display.revision else ++revision,
                     actions = interactions.bindings.map { it.display }, suggestedReplies = interactions.suggestions,
                 ))
@@ -258,7 +262,7 @@ internal class AppNotificationStore {
                 sbn.postTime, ++revision, sbn.isClearable, notification.contentIntent != null,
                 notification.getLargeIcon(), originalTitle = title.take(256),
                 originalText = (if (messages.isNotEmpty()) formatNotificationMessages(messageText, reduceRepeatedSenders = false)
-                    else body).trim().take(8192), progress = progress),
+                    else body).trim().take(8192), progress = progress, badgeCount = notification.number.coerceAtLeast(1)),
             groupKey = sbn.groupKey,
             summary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             contentIntent = notification.contentIntent,

@@ -250,7 +250,7 @@ data class LauncherUiState(
     fun ownNotificationsFor(app: LauncherApp, expanded: Boolean, includeHidden: Boolean = false): List<AppNotification> =
         if (app.shortcut != null || app.user != null || app.folderId != null) emptyList()
         else notifications[app.packageName].orEmpty().filter {
-            includeHidden || settings.shortcutsFolders.showsNotification(it.silent, expanded)
+            includeHidden || settings.shortcutsFolders.showsNotification(it.silent, expanded, it.blockedByDnd)
         }
 
     /** An outer row previews its own notifications and those of the apps shown inside it. */
@@ -603,7 +603,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     if (snapshot.settings.mediaAlwaysVisible && !previous.settings.mediaAlwaysVisible) {
                         mediaRepository.restoreDismissedSessions()
                     }
-                    if (previous.isLoadingSettings || previous.settings.enabledIconPackPackages != snapshot.settings.enabledIconPackPackages ||
+                    if (previous.isLoadingSettings || previous.settings.iconSourceOrder != snapshot.settings.iconSourceOrder ||
                         previous.settings.iconDesign != snapshot.settings.iconDesign ||
                         previous.settings.darkMode != snapshot.settings.darkMode ||
                         previous.settings.amoledMode != snapshot.settings.amoledMode ||
@@ -729,7 +729,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun startupCacheKey(): String {
         val settings = _uiState.value.settings
         return LauncherAppCache.key(listOf(
-            "public-preview-4", settings.enabledIconPackPackages, settings.iconDesign, settings.darkMode,
+            "public-preview-5", settings.iconSourceOrder, settings.iconDesign, settings.darkMode,
             settings.useDynamicColors, settings.themeColor, settings.paletteStyle, settings.amoledMode,
             preferences.themedIcons, catalogConfiguration(),
             launcherThemeSeed(getApplication<Application>().resources, true, settings.themeColor),
@@ -1351,7 +1351,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun shortcutStyleInputs(): List<Any?> {
         val settings = _uiState.value.settings
         val resources = getApplication<Application>().resources
-        return listOf(settings.iconDesign, settings.enabledIconPackPackages,
+        return listOf(settings.iconDesign, settings.iconSourceOrder,
             settings.darkMode, settings.useDynamicColors, settings.themeColor, settings.paletteStyle, settings.amoledMode,
             preferences.themedIcons,
             Configuration(resources.configuration), LocalDate.now(), launcherThemeSeed(resources, true, settings.themeColor))
@@ -1789,6 +1789,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 fontLibrary = current.fontLibrary.without(imported),
                 appFontId = current.appFontId.takeUnless { it in imported },
                 listAppearance = current.listAppearance.copy(fontId = current.listAppearance.fontId.takeUnless { it in imported },
+                    symbolText = current.listAppearance.symbolText.withoutFonts(imported),
+                    notificationText = current.listAppearance.notificationText.withoutFonts(imported),
+                    notificationTitle = current.listAppearance.notificationTitle.withoutFonts(imported),
+                    notificationBody = current.listAppearance.notificationBody.withoutFonts(imported),
                     alphabet = current.listAppearance.alphabet.let { it.copy(fontId = it.fontId.takeUnless { id -> id in imported }) }),
                 clockStyle = current.clockStyle.withoutFonts(imported),
             ) }

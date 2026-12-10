@@ -81,10 +81,10 @@
     <string name="calendar_refresh_manual">Только вручную</string>
     <string name="calendar_refresh_now">Обновить сейчас</string>
     <string name="calendar_refreshing">Обновление…</string>
-    <string name="calendar_above_clock">Разместить над часами</string>
+    <string name="calendar_above_clock">Календарь над часами</string>
     <string name="media_enable">Включить медиаплеер</string>
     <string name="media_always_visible">Всегда показывать</string>
-    <string name="media_always_visible_summary">Показывать плеер, даже когда ничего не воспроизводится</string>
+    <string name="media_always_visible_summary">Показывать плеер, даже в режиме ожидания и предотвращать закрытие свайпом</string>
     <string name="media_fallback_app">Приложение для открытия при отсутствии медиа</string>
     <string name="media_idle_title">Ничего не воспроизводится</string>
     <string name="media_idle_summary">Нажмите «Воспроизвести», чтобы продолжить</string>
@@ -366,7 +366,7 @@
     <string name="digital_wellbeing">Цифровое благополучие</string>
     <string name="usage_enable">Включить цифровое благополучие</string>
     <string name="usage_access">Статтистика использования</string>
-    <string name="usage_access_required">Разрешить доступ к статистике использования, чтобы отображать экранное время и сортировать приложения.</string>
+    <string name="usage_access_required">Разрешить доступ к статистике использования, чтобы отображать экранное время и сортировать приложения</string>
     <string name="usage_access_explanation">Разрешите Grace Launcher доступ к настройкам статистики использования. Данные о статистике использовании сохраняются на этом устройстве и используются только для учета экранного времени и упорядочивания приложений.</string>
     <string name="usage_show_favorites">Показывать часто используемые приложения в избранных</string>
     <string name="usage_sort">Сортировать по частоте использования</string>
@@ -748,7 +748,7 @@
     <string name="clock_reset_value">Сбросить «%1$s» к значению по умолчанию</string>
     <!-- Search -->
     <string name="settings_search">Поиск</string>
-    <string name="search_settings_summary">Приложения, контакты и подсказки</string>
+    <string name="search_settings_summary">Приложения, контакты, ярлыки и подсказки</string>
     <string name="search_enable">Включить поиск</string>
     <string name="search_open_settings">Настройки поиска</string>
     <string name="search_suggestions">Подсказки поиска</string>
@@ -836,14 +836,14 @@
     <string name="list_side_padding">Боковые отступы списка</string>
     <string name="list_icon_name_gap">Интервал между значком и названием</string>
     <string name="list_font_color">Цвет шрифта</string>
-    <string name="list_color_default">Цвет шрифта по умолчанию</string>
+    <string name="list_color_default">Следовать цвету шрифта по умолчанию</string>
     <string name="list_show_names">Показывать названия приложений</string>
     <string name="list_names_in_folders">Применять и внутри папок</string>
     <string name="list_left_alphabet">Использовать слева</string>
     <string name="shortcuts_folders_title">Ярлыки и папки</string>
     <string name="popups_title">Всплывающие окна и уведомления</string>
-    <string name="popup_list_gesture">Жесты в списке</string>
-    <string name="popup_inside_gesture">Жесты во всплывающем окне</string>
+    <string name="popup_list_gesture">Жесты в списках</string>
+    <string name="popup_inside_gesture">Жесты во всплывающих окнах</string>
     <string name="shortcuts_folders_enable">Включить всплывающие меню приложений</string>
     <string name="popup_silent_notifications">Беззвучные уведомления</string>
     <string name="popup_normal_notifications">Обычные уведомления</string>
@@ -1293,4 +1293,26 @@
     <string name="popup_confirm_multiple_apps">Подтверждать перед очисткой уведомлений от нескольких приложений</string>
     <string name="backup_in_progress">Пожалуйста подождите…</string>
     <string name="popup_action_dismiss_notification">Убрать эту карточку уведомления</string>
+    <string name="notification_center_icons">Центрировать иконки по вертикали</string>
+    <string name="notification_absolute_time">Показывать абсолютное время уведомления</string>
+    <string name="notification_show_popup_button">Показывать всплывающую кнопку</string>
+    <string name="notification_compact_arrow">Использовать компактную стрелку</string>
+    <string name="notification_compact_arrow_summary">Расположить стрелку в конце титульной строки</string>
+    <string name="search_shortcuts">Поиск ярлыка</string>
+    <string name="search_shortcuts_summary">Показывать в результатах поиска ярлыки системных приложений, например, Новая приватная вкладка. Сохраненные Вами ярылки всегда в поиске.</string>
+    <string name="search_custom_shortcuts">Пользовательские ярлыки</string>
+    <string name="search_custom_shortcuts_empty">Еще нет</string>
+    <string name="search_custom_shortcut_add">Добавить ярлык</string>
+    <string name="search_custom_shortcut_duplicate">Ярлык с этим наименованием и связью уже существует</string>
+    <string name="search_custom_shortcut_delete">Удалить ярлык</string>
+    <string name="search_custom_shortcut_name">Наименование</string>
+    <string name="search_custom_shortcut_target_app">Открыть приложение</string>
+    <string name="search_custom_shortcut_target_url">Открыть веб-ссылку</string>
+    <string name="search_custom_shortcut_choose_app">Выбрать приложение</string>
+    <string name="search_custom_shortcut_url">Веб-ссылка</string>
+    <string name="search_custom_shortcut_url_hint">Открывать в браузере по умолчанию.</string>
+    <string name="search_custom_shortcut_url_error">Введите корректную ссылку: http:// или https://.</string>
+    <string name="remove_shortcut">Удалить ярлык</string>
+    <string name="remove_shortcut_confirmation">Удалить “%1$s” везде в Grace Launcher?</string>
+    <string name="remove_shortcut_failed">Не удалось удалить ярлык. Убедитесь, что Grace является лаунчером по умолчанию и профиль разблокирован, затем попробуйте снова.</string>
 </resources>

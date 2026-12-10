@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
@@ -69,10 +70,12 @@ fun rememberLauncherAppearance(mode: WallpaperTextMode, themedIcons: Boolean, ic
     )
 }
 
-data class LauncherBatteryState(val percent: Int, val isCharging: Boolean)
-
-@Composable
-fun rememberBatteryPercent(): Int? = rememberBatteryState()?.percent
+data class LauncherBatteryState(
+    val percent: Int,
+    val isCharging: Boolean,
+    val isLow: Boolean = false,
+    val isPowerSave: Boolean = false,
+)
 
 /** Read level and charging status together so a plug change updates the icon at the same level. */
 @Composable
@@ -80,8 +83,12 @@ fun rememberBatteryState(): LauncherBatteryState? {
     val context = LocalContext.current
     var battery by remember(context) { mutableStateOf<LauncherBatteryState?>(null) }
     DisposableEffect(context) {
-        fun update(intent: Intent?) {
-            if (intent?.action != Intent.ACTION_BATTERY_CHANGED) return
+        val power = context.getSystemService(PowerManager::class.java)
+        // Power saver changes arrive on their own broadcast, so keep the last battery update around.
+        var lastBattery: Intent? = null
+        fun update(received: Intent?) {
+            if (received?.action == Intent.ACTION_BATTERY_CHANGED) lastBattery = received
+            val intent = lastBattery ?: return
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
@@ -90,6 +97,8 @@ fun rememberBatteryState(): LauncherBatteryState? {
                 percent = (100L * level / scale).coerceIn(0L, 100L).toInt(),
                 isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     (status == BatteryManager.BATTERY_STATUS_FULL && plugged),
+                isLow = intent.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false),
+                isPowerSave = power?.isPowerSaveMode == true,
             ) else null
         }
         val receiver = object : BroadcastReceiver() {
@@ -97,8 +106,8 @@ fun rememberBatteryState(): LauncherBatteryState? {
                 update(intent)
             }
         }
-        update(ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-            ContextCompat.RECEIVER_EXPORTED))
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply { addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) }
+        update(ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED))
         onDispose { context.unregisterReceiver(receiver) }
     }
     return battery
@@ -133,7 +142,7 @@ internal fun WallpaperBlur(radius: Dp) {
     // Background blur is part of DecorView, unlike FLAG_BLUR_BEHIND's separate
     // zero-alpha DimLayer, which can stay invisible after returning via HOME.
     // Android owns surface attachment and blur availability; the UI owns only
-    // the radius (0 on HOME, animated with the app list's visibility otherwise).
+    // the radius (animated with the app list's visibility unless also enabled on HOME).
     SideEffect { window.setBackgroundBlurRadius(radiusPx) }
     DisposableEffect(window) {
         onDispose { window.setBackgroundBlurRadius(0) }

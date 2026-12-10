@@ -86,6 +86,30 @@ class LocalizedSearchUiTest {
         compose.onNodeWithTag("app:" + app.key).assertDoesNotExist()
     }
 
+    @Test fun emptySearchExcludesHiddenHistoryEvenWhenHiddenAppsAreSearchable() {
+        val visible = LauncherApp(ComponentName("fixture.notes", "Main"), "Notes", null)
+        val history = SearchSettings(hiddenApps = true).recordApp(visible.key).recordApp(other.key).recordApp(app.key)
+        var state by mutableStateOf(LauncherUiState(
+            apps = listOf(app, other, visible), isLoadingApps = false,
+            settings = LauncherSettings(search = history), hiddenAppKeys = setOf(app.key),
+            folders = listOf(LauncherFolder("tools", "Tools", listOf(other.key), FolderPlacement.AppList, autoHideApps = true)),
+        ))
+        compose.setContent {
+            GraceLauncherTheme(dynamicColor = false) { AppSearchScreen(state, LauncherActions(), {}, {}, {}) }
+        }
+        val field = compose.onNodeWithTag("app_search_query")
+        val hidden = compose.onNodeWithTag("app:" + app.key)
+        hidden.assertDoesNotExist()
+        compose.onNodeWithTag("app:" + other.key).assertDoesNotExist()
+        compose.onNodeWithTag("app:" + visible.key).assertIsDisplayed()
+        field.performTextReplacement("Yandex")
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("app:" + app.key).fetchSemanticsNodes().isNotEmpty() }
+        field.performTextReplacement(" ")
+        hidden.assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(hiddenAppKeys = emptySet()) }
+        hidden.assertIsDisplayed()
+    }
+
     @Test fun sharedAppSelectorRefreshesAliasesAfterRename() {
         var apps by mutableStateOf(listOf(app, other))
         val query = TextFieldState("Yandex")
