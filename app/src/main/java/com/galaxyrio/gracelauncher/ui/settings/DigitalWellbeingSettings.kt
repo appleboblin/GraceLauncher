@@ -30,7 +30,8 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun DigitalWellbeingSettingsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit) {
+internal fun DigitalWellbeingSettingsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit,
+    navigate: (SettingsPage) -> Unit) {
     val settings = state.settings.digitalWellbeing
     val display = singleUsageDisplay(settings.display)
     val canEdit = LocalSettingsStorageState.current.canEdit
@@ -67,6 +68,14 @@ internal fun DigitalWellbeingSettingsScreen(state: LauncherUiState, actions: Lau
             }
             if (state.usage.failed) item {
                 Text(stringResource(R.string.usage_failed), Modifier.padding(4.dp), color = MaterialTheme.colorScheme.error)
+            }
+            // Doesn't use screen time, so it stays available while usage labels and sorting are off.
+            item {
+                Spacer(Modifier.height(12.dp))
+                SettingsActionItem(stringResource(R.string.notification_batch_settings), stringResource(R.string.notification_batch_settings_summary),
+                    0, 1, "settings_notification_batching", leading = { LauncherIcon(LauncherSymbol.Notifications) }) {
+                    navigate(SettingsPage.NotificationBatching)
+                }
             }
         }
     }

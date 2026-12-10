@@ -233,6 +233,7 @@ fun LauncherRoute(
         screenFlowPending = false
         viewModel.refreshProfiles()
     }
+    val notificationBatchRequested by viewModel.notificationBatchRequested.collectAsStateWithLifecycle()
     val tasksPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         screenFlowPending = false
         viewModel.refreshTasks()
@@ -240,7 +241,6 @@ fun LauncherRoute(
     val postNotificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         screenFlowPending = false
     }
-    val notificationBatchRequested by viewModel.notificationBatchRequested.collectAsStateWithLifecycle()
     fun finishTask(id: Long) {
         viewModel.completeTask(id) { result ->
             val message = when (result) {
@@ -461,15 +461,6 @@ fun LauncherRoute(
             runCatching { launchScreenFlow { mediaAccessLauncher.launch(MediaAccess.settingsIntent(context)) } }
                 .onFailure { openSystemApp(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         },
-        openBatchNotification = { key, revision ->
-            viewModel.openBatchNotification(key, revision).also { opened ->
-                if (!opened) Toast.makeText(context, R.string.notification_unavailable, Toast.LENGTH_SHORT).show()
-            }
-        },
-        clearBatchNotification = viewModel::clearBatchNotification,
-        clearNotificationBatch = viewModel::clearNotificationBatch,
-        notificationBatchSeen = viewModel::notificationBatchSeen,
-        setNotificationBatching = viewModel::setNotificationBatching,
         requestPostNotifications = {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                     Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -483,6 +474,15 @@ fun LauncherRoute(
                 else Toast.makeText(context, R.string.media_control_unavailable, Toast.LENGTH_SHORT).show()
             }
         },
+        openBatchNotification = { key, revision ->
+            viewModel.openBatchNotification(key, revision).also { opened ->
+                if (!opened) Toast.makeText(context, R.string.notification_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        },
+        clearBatchNotification = viewModel::clearBatchNotification,
+        clearNotificationBatch = viewModel::clearNotificationBatch,
+        notificationBatchSeen = viewModel::notificationBatchSeen,
+        setNotificationBatching = viewModel::setNotificationBatching,
         requestDefaultHome = {
             runCatching { launchScreenFlow { homeRoleLauncher.launch(DefaultHome.requestIntent(context)) } }
                 .onFailure { openSystemApp(Intent(Settings.ACTION_HOME_SETTINGS)) }

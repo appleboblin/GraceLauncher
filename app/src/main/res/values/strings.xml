@@ -1363,7 +1363,7 @@
     <string name="notification_batch_settings">Notification batching</string>
     <string name="notification_batch_settings_summary">Hold notifications and deliver them together at set times</string>
     <string name="notification_batch_enable">Batch notifications</string>
-    <string name="notification_batch_explanation">Notifications from the apps you select are held silently and delivered together at the times below, announced by one notification. Calls, alarms, media, ongoing and system notifications always come through.</string>
+    <string name="notification_batch_explanation">Notifications from the apps you select are held silently and delivered together at the times below, announced by one notification. Calls, alarms, media, ongoing and system notifications always come through. In the summary, Read all clears the list and marks messages read in apps that offer Mark as read.</string>
     <string name="notification_batch_access_required">Notification access is required</string>
     <string name="notification_batch_times">Delivery times</string>
     <string name="notification_batch_add_time">Add delivery time</string>
@@ -1385,7 +1385,7 @@
     <string name="notification_icon_style_follow">Follow Icon designer</string>
     <string name="notification_batch_waiting">Waiting notifications</string>
     <string name="notification_batch_waiting_empty">Nothing is waiting for the next delivery.</string>
-    <string name="notification_batch_waiting_description">Held back until %1$s. Opening or swiping one marks it read.</string>
+    <string name="notification_batch_waiting_description">Held back until %1$s. Opening or swiping one removes it from the summary.</string>
     <plurals name="notification_batch_waiting_count">
         <item quantity="one">%1$d held back for the next delivery</item>
         <item quantity="other">%1$d held back for the next delivery</item>
@@ -1393,7 +1393,7 @@
     <string name="notification_batch_summary_notification">Summary notification</string>
     <string name="notification_batch_summary_notification_summary">Notify once when a batch is delivered. Off delivers silently to the home screen.</string>
     <string name="notification_batch_clear_all">Read all</string>
-    <string name="notification_batch_clear">Mark as read</string>
+    <string name="notification_batch_clear">Remove from summary</string>
     <string name="notification_batch_empty">No delivered notifications.</string>
     <string name="notification_batch_next">Next delivery at %1$s</string>
     <string name="notification_batch_channel">Notification batches</string>

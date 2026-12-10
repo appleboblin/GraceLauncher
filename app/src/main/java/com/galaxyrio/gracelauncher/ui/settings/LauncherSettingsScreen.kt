@@ -229,13 +229,13 @@ fun LauncherSettingsScreen(
                         if (isCurrent()) navController.navigate("CategoryEditor/${Uri.encode(id)}") { launchSingleTop = true }
                     })
                     SettingsPage.CategoryEditor -> AppCategoryEditorSettings(entry.arguments?.getString("categoryId"), uiState, actions, back)
-                    SettingsPage.DigitalWellbeing -> DigitalWellbeingSettingsScreen(uiState, actions, back)
+                    SettingsPage.DigitalWellbeing -> DigitalWellbeingSettingsScreen(uiState, actions, back, navigate)
+                    SettingsPage.TabletsFoldables -> SettingsPlaceholder(stringResource(R.string.settings_tablets_foldables), "tablets_foldables_settings", back)
                     SettingsPage.NotificationBatching -> NotificationBatchingSettingsScreen(uiState, actions, back,
                         onChooseApps = { navigate(SettingsPage.NotificationBatchingApps) },
                         onViewWaiting = { navigate(SettingsPage.NotificationBatchingWaiting) })
                     SettingsPage.NotificationBatchingWaiting -> NotificationBatchingWaitingScreen(uiState, actions, back)
                     SettingsPage.NotificationBatchingApps -> NotificationBatchingAppsScreen(uiState, actions, back)
-                    SettingsPage.TabletsFoldables -> SettingsPlaceholder(stringResource(R.string.settings_tablets_foldables), "tablets_foldables_settings", back)
                     SettingsPage.HomeScreen -> HomeScreenSettings(uiState, actions, back) { navigate(SettingsPage.Homepage) }
                     SettingsPage.Homepage -> com.galaxyrio.gracelauncher.ui.overlays.HomepageEditorScreen(
                         uiState, actions, actions.toggleFavorite, actions.reorderFavorites, onDone = back)
