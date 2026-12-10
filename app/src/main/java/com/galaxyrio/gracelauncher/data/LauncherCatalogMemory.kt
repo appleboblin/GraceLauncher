@@ -25,6 +25,6 @@ internal object LauncherCatalogMemory {
     fun publish(value: Snapshot) {
         snapshot = value.copy(entries = value.entries.filter {
             !it.isPrivateSpace && it.shortcut?.isPrivateSpace != true
-        })
+        }.distinctBy(LauncherApp::key))
     }
 }

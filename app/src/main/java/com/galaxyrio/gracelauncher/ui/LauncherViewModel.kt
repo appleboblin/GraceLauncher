@@ -753,7 +753,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val savedShortcuts = itemsSnapshot.shortcuts.map { it.itemKey }.toSet()
         val renames = preferences.renames()
         val folders = state.folders.associateBy(LauncherFolder::id)
-        val preview = entries.filter { app ->
+        val preview = entries.distinctBy(LauncherApp::key).filter { app ->
             !app.isPrivateSpace && app.shortcut?.isPrivateSpace != true &&
                 (app.shortcut == null || (state.hasShortcutAccess && app.key in savedShortcuts)) &&
                 (app.folderId == null || app.folderId in folders || app.folderId in setOf(
@@ -947,7 +947,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     // personal/public rows still become a valid UI revision and disk preview.
                     catalogRefresh.complete(request, request.inputs)
                     if (catalog.complete) followRenamedApps(apps.map { it.key }, legacyFavorites)
-                    val entries =displayedApps + shortcuts + folderApps + privateFolderApp + workFolderApp + graceButtonApp
+                    // A shortcut shown in the app list is already in displayedApps; keep one row per key.
+                    val entries = (displayedApps + shortcuts + folderApps + privateFolderApp + workFolderApp + graceButtonApp)
+                        .distinctBy(LauncherApp::key)
                     LauncherCatalogMemory.publish(LauncherCatalogMemory.Snapshot(cacheKey, entryKeys,
                         inputs.repositoryRevision, inputs.iconPackRevision, inputs.profiles, inputs.day, inputs.shortcutAccess, entries, status,
                         catalog.complete && packsComplete))
