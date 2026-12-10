@@ -86,11 +86,11 @@ fun AgendaSheet(
     val events = uiState.events.takeIf { uiState.settings.calendarAgenda }.orEmpty()
     val taskPreferences = uiState.settings.calendar.tasksOrg
     val tasksEnabled = taskPreferences.enabled && !uiState.isLoadingSettings && !uiState.settingsLoadFailed
-    val tasks = remember(uiState.tasks.tasks, taskPreferences, tasksEnabled, zone, locale, now) {
-        if (tasksEnabled) visibleTaskItems(uiState.tasks.tasks, taskPreferences, zone, locale, now) else emptyList()
+    val calendarDays = uiState.settings.calendar.daysAhead
+    val tasks = remember(uiState.tasks.tasks, taskPreferences, tasksEnabled, zone, locale, now, calendarDays) {
+        if (tasksEnabled) visibleTaskItems(uiState.tasks.tasks, taskPreferences, zone, locale, now, calendarDays) else emptyList()
     }
     val undatedTasks = remember(tasks) { tasks.filter { it.dueAt == null } }
-    val calendarDays = uiState.settings.calendar.daysAhead
     val bottomInset = launcherSheetBottomInset()
     val deprioritizeAllDay = uiState.settings.calendar.deprioritizeAllDay
     val groups = remember(events, tasks, forecasts, today, zone, forecastDays, calendarDays, deprioritizeAllDay,

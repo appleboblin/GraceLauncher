@@ -115,6 +115,7 @@ internal fun HomeClockHeader(
     showTasks: Boolean = false,
     onTaskClick: (TaskItem) -> Unit = {},
     taskPreferences: TasksPreferences = TasksPreferences(),
+    taskDaysAhead: Int? = null,
     onCalendarClick: () -> Unit = onDateClick,
     onCalendarLongClick: (() -> Unit)? = null,
 ) {
@@ -153,7 +154,7 @@ internal fun HomeClockHeader(
         }
         .let { rows -> if (regions.agenda.eventCount > 0) rows.take(regions.agenda.eventCount) else rows }
         else emptyList()
-    val taskRows = if (showTasks) visibleTaskItems(tasks, taskPreferences, locale = locale, now = now).mapNotNull { task ->
+    val taskRows = if (showTasks) visibleTaskItems(tasks, taskPreferences, locale = locale, now = now, daysAhead = taskDaysAhead).mapNotNull { task ->
         clockTaskFields(task, regions.tasks.visibleFields).takeIf { it.isNotEmpty() }?.let { task to it }
     }.let { rows -> if (regions.tasks.taskCount > 0) rows.take(regions.tasks.taskCount) else rows } else emptyList()
     fun isVisible(element: ClockElement): Boolean = when (element) {

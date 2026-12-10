@@ -92,6 +92,13 @@ internal fun LazyListScope.clockRegionSettings(
                 }
             }
         },
+        ClockControl("battery_status_colors") { index, count ->
+            SettingsToggleItem(stringResource(R.string.clock_battery_status_colors),
+                stringResource(R.string.clock_battery_status_colors_summary), regions.battery.statusColors,
+                index, count, "${prefix}_battery_status_colors", enabled = enabled) { value ->
+                onChange { current -> current.copy(battery = current.battery.copy(statusColors = value)) }
+            }
+        },
     )
 
     val primary = regions.primary
@@ -714,13 +721,6 @@ internal fun <T : Enum<T>> OrderedIconChoices(
         }
       }
     }
-}
-
-@Composable
-private fun connectedShapes(index: Int, count: Int) = when (index) {
-    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-    count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
 }
 
 @Composable

@@ -3,9 +3,13 @@ package com.galaxyrio.gracelauncher.ui.search
 import com.galaxyrio.gracelauncher.ui.theme.LocalFontShadowEnabled
 import com.galaxyrio.gracelauncher.ui.theme.WithoutFontShadow
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -27,6 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -35,7 +44,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -46,7 +54,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -75,6 +82,7 @@ private sealed interface SearchResult {
     }
     data class Custom(val shortcut: CustomShortcut) : SearchResult { override val key = "custom:" + shortcut.id }
     data class Contact(val contact: SearchContact) : SearchResult { override val key = "contact:" + contact.id }
+    data class Calculation(val expression: String, val result: String) : SearchResult { override val key = "calc:" + expression }
     data object Internet : SearchResult { override val key = "search_internet_result" }
 }
 
@@ -97,11 +105,12 @@ internal fun AppSearchScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     var requestKeyboard by remember { mutableStateOf(transition == null) }
-    LaunchedEffect(transition) {
-        // Give the hero a short head start, then let the IME enter alongside it.
-        // Keep this true when the transition ends so focus is not requested twice.
-        if (transition != null) delay(100)
-        requestKeyboard = true
+    LaunchedEffect(backProgress == 0f) {
+        // Let the opening hero start first. A quick back can interrupt this pending focus request.
+        if (!requestKeyboard && backProgress == 0f) {
+            delay(100)
+            requestKeyboard = true
+        }
     }
     val appearance = LocalLauncherAppearance.current
     val contactsSource = remember(context) { SearchContacts(context) }
@@ -122,25 +131,33 @@ internal fun AppSearchScreen(
         uiState.apps, uiState.privateContentVisible, uiState.settings.privateSpace,
         uiState.privateApps, uiState.shortcutApps, uiState.shownShortcutKeys,
     ) { uiState.allApps }
-    val apps = remember(allApps, uiState.effectiveHiddenAppKeys, settings.hiddenApps) {
-        allApps.filter { it.folderId == null && (settings.hiddenApps || it.key !in uiState.effectiveHiddenAppKeys) }
+    val shortcutsEnabled = settings.enabled && settings.shortcuts
+    val hiddenKeys = uiState.effectiveHiddenAppKeys
+    val apps = remember(allApps, hiddenKeys, settings.hiddenApps, shortcutsEnabled) {
+        allApps.filter { app ->
+            app.folderId == null && (shortcutsEnabled || app.shortcut == null) &&
+                (settings.hiddenApps || app.key !in hiddenKeys)
+        }
     }
     val names = rememberAppSearchNames(apps)
     val allAppsByKey = remember(allApps) { allApps.associateBy { it.key } }
     val appsByKeySet = remember(apps) { apps.map { it.key }.toSet() }
-    val systemShortcuts = if (query.isNotEmpty() && settings.enabled && settings.shortcuts && uiState.hasShortcutAccess) {
+    val searchShortcuts = shortcutsEnabled && query.isNotEmpty()
+    val systemShortcuts = if (searchShortcuts && uiState.hasShortcutAccess) {
         val includePrivate = uiState.settings.privateSpace.exposesApps && uiState.privateSpace.accessible &&
             !uiState.privateSpace.locked
         val catalog = if (includePrivate) allApps else uiState.apps
         indexedShortcuts(actions, catalog, allAppsByKey, includePrivate)
     } else emptyList()
-    val customNames = remember(settings.customShortcuts) {
-        settings.customShortcuts.associate { it.id to SearchNames(it.name) }
+    val customShortcuts = if (searchShortcuts) settings.customShortcuts else emptyList()
+    val customNames = remember(customShortcuts) {
+        customShortcuts.associate { it.id to SearchNames(it.name) }
     }
-    val results: List<SearchResult> = remember(apps, allAppsByKey, names, contacts, query, settings, hasContactsAccess, systemShortcuts) {
+    val results: List<SearchResult> = remember(apps, allAppsByKey, hiddenKeys, names, contacts, query, settings, hasContactsAccess, systemShortcuts) {
         if (query.isEmpty()) {
             if (settings.suggestions) {
-                settings.recentApps(allAppsByKey, appsByKeySet).map { SearchResult.App(it) }
+                // Hidden apps are discoverable only through an explicit query.
+                settings.recentApps(allAppsByKey, appsByKeySet - hiddenKeys).map { SearchResult.App(it) }
             } else emptyList()
         } else {
             val term = SearchQuery(query, settings.fuzzy)
@@ -158,7 +175,7 @@ internal fun AppSearchScreen(
                 .thenByDescending { settings.appUseCounts[it.second.app.key] ?: 0 }
                 .thenComparator { a, b -> LauncherAppOrder.compare(a.second.app, b.second.app) })
                 .take(10).map { it.second }
-            val matchedCustom = settings.customShortcuts.mapNotNull { shortcut ->
+            val matchedCustom = customShortcuts.mapNotNull { shortcut ->
                 // An app alias obeys the hidden-app filter exactly like a
                 // regular app result: a hidden app stays hidden through its alias.
                 if (shortcut.isApp) {
@@ -170,7 +187,16 @@ internal fun AppSearchScreen(
             val matchedContacts = if (settings.contacts && hasContactsAccess) contacts.mapNotNull { contact ->
                 contact.score(term)?.let { it to contact }
             }.sortedBy { it.first } else emptyList()
+            // A typed arithmetic expression shows its result first, above
+            // the app matches: typing "2 + 2" is asking for 4, not for an
+            // app named 2. The evaluator returns null for anything that is
+            // not a complete expression, so ordinary queries are untouched.
+            // The calculator is off by default, and when it is off the
+            // expression is never evaluated, so ordinary searches and the
+            // keyboard's Search action keep their current behavior.
+            val calculation = if (settings.calculator) Calculator.evaluate(query)?.let { SearchResult.Calculation(query.trim(), it) } else null
             buildList {
+                calculation?.let { add(it) }
                 matchedApps.forEach { add(SearchResult.App(it.second)) }
                 matchedShortcuts.forEach { add(it) }
                 matchedCustom.forEach { add(it) }
@@ -182,6 +208,24 @@ internal fun AppSearchScreen(
     fun open(result: SearchResult, bounds: Rect? = null) {
         keyboard?.hide()
         when (result) {
+            is SearchResult.Calculation -> {
+                // Tapping the result copies it, so it can be pasted into a
+                // message or a note; there is nothing to launch. The toast
+                // only fires when the clipboard actually took the value, and
+                // only on Android 12L and earlier: Android 13 and later
+                // show a system clipboard confirmation instead.
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(result.expression, result.result))
+                    // Android 13 and later show a system clipboard
+                    // confirmation, so the toast is only needed on
+                    // Android 12L and earlier.
+                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                        Toast.makeText(context, context.getString(R.string.search_calculator_copied, result.result), Toast.LENGTH_SHORT).show()
+                    }
+                }
+                onDismiss()
+            }
             is SearchResult.App, is SearchResult.Shortcut -> {
                 // A shortcut result is a LauncherApp with its shortcut set, so the
                 // normal app launch path opens the shortcut itself.
@@ -229,15 +273,21 @@ internal fun AppSearchScreen(
     val density = LocalDensity.current
     var searchBarHeight by remember { mutableStateOf(56.dp) }
     val listTop = 12.dp + searchBarHeight / 2
-    // The IME resizes the viewport; navigation-bar space stays inside the list
-    // so rows can draw behind the bar and still scroll fully above it.
+    // The results reserve keyboard space with imePadding. Any remaining navigation-bar
+    // space belongs inside the scrollable list so the last row can scroll clear of it.
     val bottomInset = WindowInsets.safeDrawing.exclude(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
-    val backDistance = with(density) { 30.dp.toPx() } * if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    // Before Android 13, Back reaches the focused editor as a key before the activity dispatcher.
+    val legacyBack = if (Build.VERSION.SDK_INT < 33) LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher else null
     // Wallpaper tint and window blur are owned by LauncherScreen, exactly as for the app list.
     Box(modifier.fillMaxSize().testTag("app_search").graphicsLayer {
         alpha = (if (transition != null) 1f else enterAlpha) * (1f - backProgress)
-        translationX = backDistance * backProgress
+        translationY = 30.dp.toPx() * backProgress
     }.then(if (transition != null) Modifier.clearAndSetSemantics {} else Modifier)
+        .then(if (legacyBack != null) Modifier.onPreInterceptKeyBeforeSoftKeyboard { event ->
+            if (event.key != Key.Back) return@onPreInterceptKeyBeforeSoftKeyboard false
+            if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) legacyBack.onBackPressed()
+            true
+        } else Modifier)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         .padding(top = stableStatusBarInset())
         .imePadding().padding(horizontal = 16.dp)) {
@@ -261,6 +311,10 @@ internal fun AppSearchScreen(
                     is SearchResult.Shortcut -> result.app.label
                     is SearchResult.Custom -> result.shortcut.name
                     is SearchResult.Contact -> result.contact.name
+                    // The answer on its own: the expression is already
+                    // visible in the search field, and a long expression in
+                    // a single line can cut the answer off.
+                    is SearchResult.Calculation -> result.result
                     SearchResult.Internet -> stringResource(R.string.search_internet_result)
                 }
                 val resultDisplay = when (result) {
@@ -289,6 +343,13 @@ internal fun AppSearchScreen(
                             }
                         }
                         is SearchResult.Contact -> ContactAvatar(result.contact, contactsSource, iconModifier)
+                        is SearchResult.Calculation -> Surface(modifier = iconModifier.size(40.dp), shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("=", color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
                         SearchResult.Internet -> Surface(modifier = iconModifier.size(40.dp), shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
                             Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ms_travel_explore), null, Modifier.size(24.dp)) }

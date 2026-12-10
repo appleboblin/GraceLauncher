@@ -52,6 +52,8 @@ data class LauncherApp(
     val isWidgetStack: Boolean = false,
     /** System archive state (API 35+). Archived apps stay out of every list but remain searchable. */
     val isArchived: Boolean = false,
+    /** Draw outside the artwork bounds, at the size of the launcher slot. */
+    val trayShadowDesign: IconDesign? = null,
 ) {
     /** Profile-scoped key of the launcher activity this entry belongs to. */
     internal val activityKey: String get() = userSerial?.let { "profile:$it:${componentName.flattenToString()}" }

@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /**
  * Shared Icon designer data, also written by the desktop's per-item editor.
- * Overrides precede the enabled pack order. Resource names survive pack updates.
+ * Single overrides take effect when the enabled source order reaches the designer.
  */
 data class ItemIcon(val kind: String, val source: String = "", val name: String = "", val design: IconDesign? = null,
     /** Per-item icon-display override, null inherits the shared setting. */
