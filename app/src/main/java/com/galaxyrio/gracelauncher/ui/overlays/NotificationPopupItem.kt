@@ -32,19 +32,24 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galaxyrio.gracelauncher.R
 import com.galaxyrio.gracelauncher.data.LauncherApp
+import com.galaxyrio.gracelauncher.data.NotificationTextLocation
 import com.galaxyrio.gracelauncher.data.PopupGesture
 import com.galaxyrio.gracelauncher.data.PopupGestureAction
 import com.galaxyrio.gracelauncher.data.notifications.*
 import com.galaxyrio.gracelauncher.ui.components.LocalPopupGestureSettings
+import com.galaxyrio.gracelauncher.ui.components.LocalListAppearance
 import com.galaxyrio.gracelauncher.ui.components.AppIcon
 import com.galaxyrio.gracelauncher.ui.components.CardSwipeAction
 import com.galaxyrio.gracelauncher.ui.components.SwipeDismissContainer
+import com.galaxyrio.gracelauncher.ui.components.displayStyle
 import com.galaxyrio.gracelauncher.ui.components.notificationTime
 import com.galaxyrio.gracelauncher.ui.theme.FontShadowText as Text
 import kotlinx.coroutines.launch
@@ -135,8 +140,17 @@ internal fun NotificationPopupItem(
                     else AppIcon(app, size = 36.dp)
                     Spacer(Modifier.width(22.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("${header(app, display, settings.reduceRepeatedSenders)} · ${notificationTime(notification.postedAt)}",
-                            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        val base = MaterialTheme.typography.bodyLarge
+                        val title = LocalListAppearance.current.notificationTitle.displayStyle(NotificationTextLocation.Popup,
+                            body = false, base = base)
+                        val time = notificationTime(notification.postedAt)
+                        val titleText = buildAnnotatedString {
+                            withStyle(title.toSpanStyle()) { append(header(app, display, settings.reduceRepeatedSenders)) }
+                            append(" · $time")
+                        }
+                        val lineHeight = if (title.lineHeight > base.lineHeight) title.lineHeight else base.lineHeight
+                        Text(titleText, style = base.copy(lineHeight = lineHeight),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("notification_header:${notification.key}"))
                         if (!wide && display.text.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
@@ -233,8 +247,9 @@ private fun PopupGestureAction?.cardSwipe(): CardSwipeAction? = when (this) {
 
 @Composable
 private fun NotificationBody(display: AppNotification) {
-    Text(display.text, style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("notification_body:${display.key}"))
+    val style = LocalListAppearance.current.notificationBody.displayStyle(NotificationTextLocation.Popup,
+        body = true, base = MaterialTheme.typography.bodyMedium)
+    Text(display.text, style = style, modifier = Modifier.testTag("notification_body:${display.key}"))
 }
 
 @Composable

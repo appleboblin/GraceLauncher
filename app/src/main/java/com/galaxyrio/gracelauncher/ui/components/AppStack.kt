@@ -38,6 +38,12 @@ import com.galaxyrio.gracelauncher.data.*
 import com.galaxyrio.gracelauncher.ui.LauncherUiState
 import com.galaxyrio.gracelauncher.ui.theme.LocalLauncherAppearance
 
+internal fun appStackCornerRadius(iconSize: Dp) = iconSize / 2 + AppStackInset.dp
+
+@Composable
+internal fun appStackBackground(onWallpaper: Boolean) =
+    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (onWallpaper) 0.25f else 1f)
+
 /** One inline container for home, drawer, folders and the widget grid. No visible name. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -95,10 +101,10 @@ internal fun AppStack(
         val rows = appStackRows(apps.size, columns, open)
         val height by animateDpAsState(appStackHeight(rows, displayedIconSize.value).dp,
             MaterialTheme.motionScheme.defaultSpatialSpec(), label = "stackHeight")
-        val radius by animateDpAsState(if (open && overflow) 16.dp else displayedIconSize / 2 + inset,
+        val radius by animateDpAsState(if (open && overflow) 16.dp else appStackCornerRadius(displayedIconSize),
             MaterialTheme.motionScheme.defaultSpatialSpec(), label = "stackShape")
         Box(Modifier.fillMaxWidth().height(height).graphicsLayer { translationX = offset }.clip(RoundedCornerShape(radius))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (onWallpaper) 0.25f else 1f))
+            .background(appStackBackground(onWallpaper))
             .then(if (gridManaged) Modifier else Modifier.combinedClickable(enabled = inputEnabled,
                 onClick = {}, onLongClick = onEdit, onDoubleClick = doubleTap))
             .semantics {

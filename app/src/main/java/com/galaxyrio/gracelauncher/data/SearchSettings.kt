@@ -22,6 +22,8 @@ data class SearchSettings(
     val hiddenApps: Boolean = true,
     /** Off by default: shortcuts in search are opt-in, for fresh installs and older settings alike. */
     val shortcuts: Boolean = false,
+    /** Off by default, like shortcuts: the calculator is opt-in, for fresh installs and older settings alike. */
+    val calculator: Boolean = false,
     val recentAppKeys: List<String> = emptyList(),
     val appUseCounts: Map<String, Int> = emptyMap(),
     val customShortcuts: List<CustomShortcut> = emptyList(),
@@ -70,7 +72,7 @@ data class SearchSettings(
         }
         return JSONObject().put("enabled", enabled).put("suggestions", suggestions)
             .put("contacts", contacts).put("fuzzy", fuzzy).put("internet", internet).put("hiddenApps", hiddenApps)
-            .put("shortcuts", shortcuts)
+            .put("shortcuts", shortcuts).put("calculator", calculator)
             .put("recentApps", JSONArray(recentAppKeys.distinct().take(20)))
             .put("appUseCounts", counts).put("customShortcuts", custom)
             .put("engine", engine.id).put("customEngineName", customEngineName).put("customEngineUrl", customEngineUrl).toString()
@@ -126,6 +128,8 @@ data class SearchSettings(
                 internet = json.optBoolean("internet", false), hiddenApps = json.optBoolean("hiddenApps", true),
                 // No "shortcuts" field in older settings means off, not on.
                 shortcuts = json.optBoolean("shortcuts", false),
+                // Same for the calculator: no field in older settings means off.
+                calculator = json.optBoolean("calculator", false),
                 recentAppKeys = recent,
                 appUseCounts = counts, customShortcuts = custom,
                 engine = SearchEngine.entries.firstOrNull { it.id == json.optString("engine") } ?: SearchEngine.Google,

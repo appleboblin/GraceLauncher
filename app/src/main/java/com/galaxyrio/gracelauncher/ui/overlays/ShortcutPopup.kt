@@ -69,6 +69,11 @@ import kotlinx.coroutines.isActive
 class ShortcutRevealState(expanded: Boolean = true, dragging: Boolean = false, val animationsEnabled: Boolean = true) {
     var dragging by mutableStateOf(dragging)
     var expanded by mutableStateOf(expanded)
+
+    fun requestDismiss() {
+        dragging = false
+        expanded = false
+    }
 }
 
 /** Folders differ only in their owner and initial contents, not their popup UI. */
@@ -214,7 +219,9 @@ fun ShortcutPopup(
         editingWidget?.let { key -> drafts[key]?.let { saveWidget(key, it, true) } }
         editingWidget = null
     }
-    BackHandler(enabled = editingWidget != null) { finishEditing() }
+    BackHandler {
+        if (editingWidget != null) finishEditing() else reveal.requestDismiss()
+    }
     val selectedLayout = editingWidget?.let { key -> drafts[key] ?: entries.firstOrNull { it.key == key }?.widget }
     var editingControlsHeight by remember { mutableStateOf(0.dp) }
     val entriesByKey = entries.associateBy { it.key }
@@ -395,8 +402,7 @@ internal fun SwipeRevealPanel(
         }
     }
     DisposableEffect(reveal) {
-        // Back, launching an item, and opening its details can remove the panel
-        // directly. A swipe/tap close has already emitted its feedback above.
+        // Launching an item or opening its details can remove the panel directly.
         onDispose { if (feedbackExpanded) haptics.performHapticFeedback(HapticFeedbackType.GestureEnd) }
     }
     val spatial = remember(reveal) { Animatable(if (!reveal.animationsEnabled && reveal.expanded) 1f else 0f) }
@@ -422,7 +428,7 @@ internal fun SwipeRevealPanel(
     Box(Modifier.fillMaxSize().imePadding().onGloballyPositioned { origin = it.boundsInWindow().topLeft }) {
         Box(Modifier.matchParentSize().clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null,
-            onClick = { reveal.expanded = false },
+            onClick = reveal::requestDismiss,
         ).clearAndSetSemantics {})
         Layout(
             modifier = Modifier.fillMaxSize(),
@@ -431,7 +437,7 @@ internal fun SwipeRevealPanel(
                     Surface(
                         modifier = Modifier.testTag(panelTag).semantics {
                             paneTitle = title
-                            dismiss { reveal.expanded = false; true }
+                            dismiss { reveal.requestDismiss(); true }
                             progressBarRangeInfo = ProgressBarRangeInfo(spatial.value.coerceIn(0f, 1f), 0f..1f)
                         }.graphicsLayer { alpha = (spatial.value * 12f).coerceIn(0f, 1f) },
                         shape = PopupContainerShape(anchor, spatial.value),
