@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Bring upstream (Galaxy-rio/GraceLauncher) master into this fork's master through a PR.
+# Bring upstream (Galaxy-rio/GraceLauncher) master into this fork through a PR.
+#
+# The fork keeps two branches: master is an untouched copy of upstream (protected,
+# only ever fast-forwarded), and main is upstream plus the fork's features.
+# This script fast-forwards the fork's master, then merges upstream master into main.
 #
 #   bash scripts/sync-upstream.sh            start a sync: branch, merge, build, push, open PR
 #   bash scripts/sync-upstream.sh --finish   resume on the sync branch after resolving conflicts
@@ -11,7 +15,8 @@ set -euo pipefail
 
 UPSTREAM_REMOTE=${UPSTREAM_REMOTE:-upstream}
 FORK_REMOTE=${FORK_REMOTE:-origin}
-BRANCH_BASE=master
+UPSTREAM_BRANCH=master   # upstream's branch, mirrored as the fork's master
+FORK_BRANCH=main         # the fork's own main branch; sync PRs target it
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -31,7 +36,7 @@ build_and_test() {
 # The upstream commit this branch merged: the second parent of its merge commit.
 merged_upstream_sha() {
     git rev-parse -q --verify HEAD^2 >/dev/null || return 1
-    git merge-base --is-ancestor HEAD^2 "$UPSTREAM_REMOTE/$BRANCH_BASE" || return 1
+    git merge-base --is-ancestor HEAD^2 "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH" || return 1
     git rev-parse --short HEAD^2
 }
 
@@ -48,9 +53,9 @@ open_pr() {
     # Push to a branch of the same name, never to whatever the branch tracks.
     git push -u "$FORK_REMOTE" "HEAD:refs/heads/$branch"
     gh pr create --repo "$(fork_repo)" \
-        --base "$BRANCH_BASE" --head "$branch" \
+        --base "$FORK_BRANCH" --head "$branch" \
         --title "Sync with upstream ($sha)" \
-        --body "- Merges upstream $BRANCH_BASE at $sha into the fork
+        --body "- Merges upstream $UPSTREAM_BRANCH at $sha into $FORK_BRANCH
 - Unit tests and a debug build ran locally before this PR was opened
 - Merge with \"Create a merge commit\", not squash, so the next sync starts from here"
 }
@@ -65,7 +70,7 @@ if [[ ${1:-} == --finish ]]; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null \
         && die "the merge isn't committed yet: git add the resolved files, then git commit --no-edit"
     [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit them first"
-    sha=$(merged_upstream_sha) || die "this branch's last commit isn't a merge of $UPSTREAM_REMOTE/$BRANCH_BASE"
+    sha=$(merged_upstream_sha) || die "this branch's last commit isn't a merge of $UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
     build_and_test
     open_pr "$sha"
     exit
@@ -75,23 +80,29 @@ fi
 
 git fetch --multiple "$UPSTREAM_REMOTE" "$FORK_REMOTE"
 
-if git merge-base --is-ancestor "$UPSTREAM_REMOTE/$BRANCH_BASE" "$FORK_REMOTE/$BRANCH_BASE"; then
-    echo "Already up to date with $UPSTREAM_REMOTE/$BRANCH_BASE."
+# Keep the fork's master an exact copy of upstream. A fast-forward only: this fails
+# rather than overwrite anything if master ever gained its own commits.
+if ! git push "$FORK_REMOTE" "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH:refs/heads/$UPSTREAM_BRANCH"; then
+    echo "warning: couldn't fast-forward $FORK_REMOTE/$UPSTREAM_BRANCH to upstream; continuing with $FORK_BRANCH" >&2
+fi
+
+if git merge-base --is-ancestor "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH" "$FORK_REMOTE/$FORK_BRANCH"; then
+    echo "Already up to date with $UPSTREAM_REMOTE/$UPSTREAM_BRANCH."
     exit
 fi
 
-sha=$(git rev-parse --short "$UPSTREAM_REMOTE/$BRANCH_BASE")
+sha=$(git rev-parse --short "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH")
 branch="sync/upstream-$sha"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null \
     && die "branch $branch already exists: switch to it and run with --finish, or delete it to start over"
-# --no-track: the branch must not track master, or a plain git push could land on master.
-git switch --no-track -c "$branch" "$FORK_REMOTE/$BRANCH_BASE"
+# --no-track: the branch must not track main, or a plain git push could land on main.
+git switch --no-track -c "$branch" "$FORK_REMOTE/$FORK_BRANCH"
 
 echo "Upstream commits coming in:"
-git log --oneline "$FORK_REMOTE/$BRANCH_BASE..$UPSTREAM_REMOTE/$BRANCH_BASE"
+git log --oneline "$FORK_REMOTE/$FORK_BRANCH..$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
 
 # --no-ff: always a merge commit, also when merge.ff=only is configured.
-if ! git merge --no-ff --no-edit -m "Merge $UPSTREAM_REMOTE/$BRANCH_BASE ($sha) into $BRANCH_BASE" "$UPSTREAM_REMOTE/$BRANCH_BASE"; then
+if ! git merge --no-ff --no-edit -m "Merge $UPSTREAM_REMOTE/$UPSTREAM_BRANCH ($sha) into $FORK_BRANCH" "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null || die "the merge failed without conflicts; see the message above"
     echo
     unmerged=$(git diff --name-only --diff-filter=U)
