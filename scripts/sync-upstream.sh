@@ -2,7 +2,8 @@
 # Bring upstream (Galaxy-rio/GraceLauncher) master into this fork's master through a PR.
 #
 #   bash scripts/sync-upstream.sh            start a sync: branch, merge, build, push, open PR
-#   bash scripts/sync-upstream.sh --finish   after resolving conflicts and committing: build, push, open PR
+#   bash scripts/sync-upstream.sh --finish   resume on the sync branch after resolving conflicts
+#                                            or fixing the build: build, push, open PR
 #
 # Merge the PR it opens with "Create a merge commit", never squash. A squashed sync
 # hides upstream's history from git, and every later sync conflicts again.
@@ -21,24 +22,39 @@ build_and_test() {
         echo "No flake.nix on this branch; skipping the build. Build it yourself before merging." >&2
         return
     fi
+    command -v nix >/dev/null || die "nix isn't installed; build it yourself, then run with --finish"
     echo "Building and running unit tests..."
-    nix develop --command bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
+    nix develop --command bash ./gradlew :app:testDebugUnitTest :app:assembleDebug \
+        || die "the build or tests failed; fix them on this branch, commit, then run with --finish"
+}
+
+# The upstream commit this branch merged: the second parent of its merge commit.
+merged_upstream_sha() {
+    git rev-parse -q --verify HEAD^2 >/dev/null || return 1
+    git merge-base --is-ancestor HEAD^2 "$UPSTREAM_REMOTE/$BRANCH_BASE" || return 1
+    git rev-parse --short HEAD^2
+}
+
+fork_repo() {
+    git remote get-url "$FORK_REMOTE" \
+        | sed -E 's#^.*github\.com(:[0-9]+)?[:/]##; s#/+$##; s#\.git$##'
 }
 
 open_pr() {
-    local branch upstream_sha
+    local branch sha
     branch=$(git branch --show-current)
-    upstream_sha=$(git rev-parse --short "$UPSTREAM_REMOTE/$BRANCH_BASE")
-    git push -u "$FORK_REMOTE" "$branch"
-    gh pr create --repo "$(git remote get-url "$FORK_REMOTE" | sed -E 's#.*github.com[:/]##; s#\.git$##')" \
+    sha=$1
+    command -v gh >/dev/null || die "gh isn't installed; push $branch and open the PR yourself"
+    # Push to a branch of the same name, never to whatever the branch tracks.
+    git push -u "$FORK_REMOTE" "HEAD:refs/heads/$branch"
+    gh pr create --repo "$(fork_repo)" \
         --base "$BRANCH_BASE" --head "$branch" \
-        --title "Sync with upstream ($upstream_sha)" \
-        --body "- Merges upstream $BRANCH_BASE at $upstream_sha into the fork
+        --title "Sync with upstream ($sha)" \
+        --body "- Merges upstream $BRANCH_BASE at $sha into the fork
 - Unit tests and a debug build ran locally before this PR was opened
 - Merge with \"Create a merge commit\", not squash, so the next sync starts from here"
 }
 
-[[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit or stash them first"
 git remote get-url "$UPSTREAM_REMOTE" >/dev/null 2>&1 || die "no '$UPSTREAM_REMOTE' remote"
 
 # Remember conflict resolutions so the same conflict never has to be solved twice.
@@ -46,11 +62,16 @@ git config rerere.enabled true
 
 if [[ ${1:-} == --finish ]]; then
     [[ $(git branch --show-current) == sync/* ]] || die "--finish runs on a sync/* branch"
-    git rev-parse -q --verify MERGE_HEAD >/dev/null && die "the merge isn't committed yet"
+    git rev-parse -q --verify MERGE_HEAD >/dev/null \
+        && die "the merge isn't committed yet: git add the resolved files, then git commit --no-edit"
+    [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit them first"
+    sha=$(merged_upstream_sha) || die "this branch's last commit isn't a merge of $UPSTREAM_REMOTE/$BRANCH_BASE"
     build_and_test
-    open_pr
+    open_pr "$sha"
     exit
 fi
+
+[[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit or stash them first"
 
 git fetch --multiple "$UPSTREAM_REMOTE" "$FORK_REMOTE"
 
@@ -59,24 +80,33 @@ if git merge-base --is-ancestor "$UPSTREAM_REMOTE/$BRANCH_BASE" "$FORK_REMOTE/$B
     exit
 fi
 
-branch="sync/upstream-$(date +%F)"
-git rev-parse -q --verify "refs/heads/$branch" >/dev/null && die "branch $branch already exists"
-git switch -c "$branch" "$FORK_REMOTE/$BRANCH_BASE"
+sha=$(git rev-parse --short "$UPSTREAM_REMOTE/$BRANCH_BASE")
+branch="sync/upstream-$sha"
+git rev-parse -q --verify "refs/heads/$branch" >/dev/null \
+    && die "branch $branch already exists: switch to it and run with --finish, or delete it to start over"
+# --no-track: the branch must not track master, or a plain git push could land on master.
+git switch --no-track -c "$branch" "$FORK_REMOTE/$BRANCH_BASE"
 
 echo "Upstream commits coming in:"
 git log --oneline "$FORK_REMOTE/$BRANCH_BASE..$UPSTREAM_REMOTE/$BRANCH_BASE"
 
-if ! git merge --no-edit -m "Merge $UPSTREAM_REMOTE/$BRANCH_BASE into $BRANCH_BASE" "$UPSTREAM_REMOTE/$BRANCH_BASE"; then
+# --no-ff: always a merge commit, also when merge.ff=only is configured.
+if ! git merge --no-ff --no-edit -m "Merge $UPSTREAM_REMOTE/$BRANCH_BASE ($sha) into $BRANCH_BASE" "$UPSTREAM_REMOTE/$BRANCH_BASE"; then
+    git rev-parse -q --verify MERGE_HEAD >/dev/null || die "the merge failed without conflicts; see the message above"
     echo
-    unresolved=$(git rerere remaining)
-    if [[ -n $unresolved ]]; then
-        echo "Resolve these conflicts:"
-        echo "$unresolved" | sed "s/^/  /"
-    fi
-    echo "Any conflict already solved in an earlier sync was filled in by rerere: check it with 'git diff'."
-    echo "Then: git add <files> && git commit --no-edit && bash scripts/sync-upstream.sh --finish"
+    unmerged=$(git diff --name-only --diff-filter=U)
+    remaining=$(git rerere remaining)
+    echo "Conflicted files:"
+    while IFS= read -r f; do
+        if grep -qxF -- "$f" <<<"$remaining"; then
+            echo "  $f    (resolve by hand)"
+        else
+            echo "  $f    (filled in from an earlier sync by rerere; check it)"
+        fi
+    done <<<"$unmerged"
+    echo "Then: git add the files above, git commit --no-edit, and run: bash scripts/sync-upstream.sh --finish"
     exit 1
 fi
 
 build_and_test
-open_pr
+open_pr "$sha"
