@@ -8,6 +8,8 @@
         tools:node="remove" />
 
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Notifications that Grace posts itself. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="org.tasks.permission.READ_TASKS" />
     <uses-permission android:name="org.tasks.permission.WRITE_TASKS" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
@@ -17,8 +19,6 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Hidden profiles are accessible only while Grace holds the default HOME role. -->
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
-    <!-- Usage breaker reminders. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Actual widget binding is still granted by the user through Android's bind UI. -->
     <uses-permission android:name="android.permission.BIND_APPWIDGET" tools:ignore="ProtectedPermissions" />

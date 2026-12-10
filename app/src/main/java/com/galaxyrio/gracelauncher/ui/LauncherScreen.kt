@@ -233,12 +233,12 @@ fun LauncherRoute(
         screenFlowPending = false
         viewModel.refreshProfiles()
     }
-    val postNotificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        screenFlowPending = false
-    }
     val tasksPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         screenFlowPending = false
         viewModel.refreshTasks()
+    }
+    val postNotificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        screenFlowPending = false
     }
     fun finishTask(id: Long) {
         viewModel.completeTask(id) { result ->
@@ -456,15 +456,15 @@ fun LauncherRoute(
                 if (!opened) Toast.makeText(context, R.string.notification_unavailable, Toast.LENGTH_SHORT).show()
             }
         },
+        requestMediaAccess = {
+            runCatching { launchScreenFlow { mediaAccessLauncher.launch(MediaAccess.settingsIntent(context)) } }
+                .onFailure { openSystemApp(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        },
         requestPostNotifications = {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                     Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 launchScreenFlow { postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
-        },
-        requestMediaAccess = {
-            runCatching { launchScreenFlow { mediaAccessLauncher.launch(MediaAccess.settingsIntent(context)) } }
-                .onFailure { openSystemApp(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         },
         controlMedia = { sessionId, command ->
             if (!viewModel.controlMedia(sessionId, command)) {
