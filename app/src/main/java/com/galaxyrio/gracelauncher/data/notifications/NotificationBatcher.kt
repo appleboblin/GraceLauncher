@@ -55,8 +55,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val cleared: Boolean = false,
         /** When it first arrived; each re-post carries the delivery time instead. */
         val firstPosted: Long = 0L,
-        /** When it was cleared; a re-post the app updated after this is a new notification. */
-        val clearedAt: Long = 0L,
+        /** The notification's `when` as last seen; a cleared one re-posted with another `when` was updated by its app. */
+        val whenTime: Long = 0L,
     )
 
     @Volatile var settings: NotificationBatchingSettings? = null
@@ -93,7 +93,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                 held[key] = Held(key, item.optString("package"), item.optString("group"),
                     item.optBoolean("groupSummary"), item.optLong("releaseAt"),
                     item.optBoolean("delivered"), item.optBoolean("cleared"), item.optLong("firstPosted"),
-                    item.optLong("clearedAt"))
+                    item.optLong("whenTime"))
             }
         }
         content.connected(emptyList(), context = context) { key -> clear(key); true }
@@ -141,7 +141,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val settings = settings ?: return BatchDecision.Deliver
         val time = now()
         val existing = held[sbn.key]
-        if (existing != null && existing.cleared && updatedAfterClear(existing.clearedAt, sbn.notification.`when`)) {
+        if (existing != null && existing.cleared && updatedSinceCleared(existing.whenTime, sbn.notification.`when`)) {
             // The app updated it while the system still held the cleared copy: it's a new notification.
             held.remove(sbn.key); save()
             return decide(sbn)
@@ -160,7 +160,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                 return BatchDecision.Deliver
             }
             if (!existing.delivered && !existing.groupSummary) announceNew = true
-            held[sbn.key] = existing.copy(releaseAt = next.toEpochMilli(), delivered = true)
+            held[sbn.key] = existing.copy(releaseAt = next.toEpochMilli(), delivered = true, whenTime = sbn.notification.`when`)
             save()
             return BatchDecision.Hold(next.toEpochMilli() - time)
         }
@@ -173,7 +173,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val stillUnread = existing != null && existing.delivered && !existing.cleared
         held[sbn.key] = Held(sbn.key, sbn.packageName, sbn.groupKey,
             sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, next.toEpochMilli(),
-            delivered = stillUnread || hasUnreadBatch(), firstPosted = sbn.postTime)
+            delivered = stillUnread || hasUnreadBatch(), firstPosted = sbn.postTime, whenTime = sbn.notification.`when`)
         save()
         return BatchDecision.Hold(next.toEpochMilli() - time)
     }
@@ -281,9 +281,9 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             val existing = held[sbn.key]
             if (existing != null && (existing.cleared || (existing.releaseAt >= group.releaseAt && sbn.key in contentKeys))) return@forEach
             if (existing != null && !existing.delivered && group.delivered) announceNew = true
-            held[sbn.key] = existing?.copy(releaseAt = group.releaseAt, delivered = existing.delivered || group.delivered)
+            held[sbn.key] = existing?.copy(releaseAt = group.releaseAt, delivered = existing.delivered || group.delivered, whenTime = sbn.notification.`when`)
                 ?: Held(sbn.key, sbn.packageName, sbn.groupKey, groupSummary = false, releaseAt = group.releaseAt,
-                    delivered = group.delivered, firstPosted = sbn.postTime)
+                    delivered = group.delivered, firstPosted = sbn.postTime, whenTime = sbn.notification.`when`)
             content.posted(sbn)
             contentKeys += sbn.key
             recovered = true
@@ -298,7 +298,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
      */
     private fun dismissed(entry: Held, time: Long): Held {
         val releaseAt = if (resnooze(entry.key, ClearDelay)) time + ClearDelay else entry.releaseAt
-        return entry.copy(cleared = true, clearedAt = time, releaseAt = releaseAt)
+        return entry.copy(cleared = true, releaseAt = releaseAt)
     }
 
     /**
@@ -347,7 +347,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             array.put(JSONObject().put("key", it.key).put("package", it.packageName).put("group", it.groupKey)
                 .put("groupSummary", it.groupSummary).put("releaseAt", it.releaseAt)
                 .put("delivered", it.delivered).put("cleared", it.cleared).put("firstPosted", it.firstPosted)
-                .put("clearedAt", it.clearedAt))
+                .put("whenTime", it.whenTime))
         }
         preferences?.edit { putString(HeldKey, array.toString()) }
     }

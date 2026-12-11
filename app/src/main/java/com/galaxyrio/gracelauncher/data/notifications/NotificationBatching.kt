@@ -93,12 +93,14 @@ internal fun stillHeld(packageName: String, settings: NotificationBatchingSettin
     settings.enabled && packageName !in settings.allowedPackages.orEmpty()
 
 /**
- * Whether the app updated a cleared notification after it was cleared, while the system still held
- * it. Uses the notification's own `when`: the system's re-post keeps it, but stamps a new post time.
- * [clearedAt] is 0 for entries saved before it was recorded; those are never treated as updated.
+ * Whether the app updated a cleared notification while the system still held it. The system's
+ * re-post keeps the notification's `when` (it stamps a new post time instead), so a different `when`
+ * means an update. `when` can be in the future (an event's start time), so it is compared with the
+ * `when` last seen, not with the time it was cleared. [seenWhen] is 0 for entries saved before it
+ * was recorded; those are never treated as updated.
  */
-internal fun updatedAfterClear(clearedAt: Long, notificationWhen: Long): Boolean =
-    clearedAt > 0 && notificationWhen > clearedAt
+internal fun updatedSinceCleared(seenWhen: Long, notificationWhen: Long): Boolean =
+    seenWhen != 0L && notificationWhen != seenWhen
 
 /** Whether a group member was posted in the same burst as its group summary. */
 internal fun postedTogether(summaryPostTime: Long, memberPostTime: Long): Boolean =

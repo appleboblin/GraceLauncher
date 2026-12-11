@@ -8,7 +8,7 @@ import com.galaxyrio.gracelauncher.data.notifications.isMarkAsReadTitle
 import com.galaxyrio.gracelauncher.data.notifications.nextDelivery
 import com.galaxyrio.gracelauncher.data.notifications.shouldHold
 import com.galaxyrio.gracelauncher.data.notifications.stillHeld
-import com.galaxyrio.gracelauncher.data.notifications.updatedAfterClear
+import com.galaxyrio.gracelauncher.data.notifications.updatedSinceCleared
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -119,11 +119,13 @@ class NotificationBatchingTest {
         assertFalse(stillHeld("mail", settings.copy(enabled = false)))
     }
 
-    @Test fun onlyAnUpdateAfterClearingCountsAsNew() {
-        // The system's re-post of the cleared copy keeps the notification's original `when`.
-        assertFalse(updatedAfterClear(clearedAt = 1_000, notificationWhen = 900))
-        assertTrue(updatedAfterClear(clearedAt = 1_000, notificationWhen = 1_500))
-        // Entries saved before clearedAt existed are never treated as updated.
-        assertFalse(updatedAfterClear(clearedAt = 0, notificationWhen = 1_500))
+    @Test fun onlyAnUpdateWhileClearedCountsAsNew() {
+        // The system's re-post of the cleared copy keeps the notification's `when`, even a future one
+        // (an event reminder stamped with the event's start time).
+        assertFalse(updatedSinceCleared(seenWhen = 900, notificationWhen = 900))
+        assertFalse(updatedSinceCleared(seenWhen = Long.MAX_VALUE / 2, notificationWhen = Long.MAX_VALUE / 2))
+        assertTrue(updatedSinceCleared(seenWhen = 900, notificationWhen = 1_500))
+        // Entries saved before `when` was recorded are never treated as updated.
+        assertFalse(updatedSinceCleared(seenWhen = 0, notificationWhen = 1_500))
     }
 }
