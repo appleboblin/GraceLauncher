@@ -467,6 +467,10 @@ fun LauncherRoute(
                 launchScreenFlow { postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         },
+        openNotificationSettings = {
+            openSystemApp(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        },
         controlMedia = { sessionId, command ->
             if (!viewModel.controlMedia(sessionId, command)) {
                 val fallback = if (sessionId == IdleMediaSessionId) uiState.settings.mediaAppKey?.let(uiState::findItem) else null

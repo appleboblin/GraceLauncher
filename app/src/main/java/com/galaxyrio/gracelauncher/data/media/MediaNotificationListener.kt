@@ -96,6 +96,7 @@ class MediaNotificationListener : NotificationListenerService() {
             mediaNotifications.disconnected()
             appNotifications.disconnected()
         }
+        usageBreakerWatcher.start(this)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
@@ -139,6 +140,7 @@ class MediaNotificationListener : NotificationListenerService() {
         mediaNotifications.disconnected(); appNotifications.disconnected(); notificationBatcher.disconnected()
     }
     override fun onDestroy() {
+        usageBreakerWatcher.stop(this)
         mediaNotifications.disconnected()
         appNotifications.disconnected()
         notificationBatcher.disconnected()

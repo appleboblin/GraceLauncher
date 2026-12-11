@@ -66,6 +66,14 @@ internal fun DigitalWellbeingSettingsScreen(state: LauncherUiState, actions: Lau
                     update { it.copy(sortApps = value) }
                 }
             }
+            // Has its own switch, so it stays available while usage labels and sorting are off.
+            item {
+                Spacer(Modifier.height(12.dp))
+                SettingsActionItem(stringResource(R.string.usage_breaker), stringResource(R.string.usage_breaker_summary),
+                    0, 1, "settings_usage_breaker", leading = { LauncherIcon(LauncherSymbol.Hourglass) }) {
+                    navigate(SettingsPage.UsageBreaker)
+                }
+            }
             if (state.usage.failed) item {
                 Text(stringResource(R.string.usage_failed), Modifier.padding(4.dp), color = MaterialTheme.colorScheme.error)
             }

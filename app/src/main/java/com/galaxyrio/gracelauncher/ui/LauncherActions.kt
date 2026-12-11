@@ -111,6 +111,7 @@ data class LauncherActions(
     val requestMediaAccess: () -> Unit = {},
     /** Android 13+ needs permission for the notifications Grace posts itself. */
     val requestPostNotifications: () -> Unit = {},
+    val openNotificationSettings: () -> Unit = {},
     val controlMedia: (String, MediaCommand) -> Unit = { _, _ -> },
     val dismissMedia: (String, Long) -> Boolean = { _, _ -> false },
     val dismissNotification: (String, Long) -> Boolean = { _, _ -> false },

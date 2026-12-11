@@ -88,6 +88,7 @@ internal enum class SettingsPage {
     WidgetScreen, WidgetScreenEditor, HomeScreen, Homepage, AppList, FeedScreen, StatusScreen, DigitalWellbeing, TabletsFoldables,
     NotificationBatching, NotificationBatchingApps, NotificationBatchingWaiting,
     Wallpaper, WallpaperDesigner, Screens,
+    UsageBreaker, UsageBreakerApps,
     AppCategories, CategoryEditor, TasksOrg, TaskLists, ListPopupGestures, InsidePopupGestures,
 }
 
@@ -237,6 +238,8 @@ fun LauncherSettingsScreen(
                     SettingsPage.NotificationBatchingWaiting -> NotificationBatchingWaitingScreen(uiState, actions, back)
                     SettingsPage.NotificationBatchingApps -> NotificationBatchingAppsScreen(uiState, actions, back)
                     SettingsPage.HomeScreen -> HomeScreenSettings(uiState, actions, back) { navigate(SettingsPage.Homepage) }
+                    SettingsPage.UsageBreaker -> UsageBreakerSettingsScreen(uiState, actions, back) { navigate(SettingsPage.UsageBreakerApps) }
+                    SettingsPage.UsageBreakerApps -> UsageBreakerAppsScreen(uiState, actions, back)
                     SettingsPage.Homepage -> com.galaxyrio.gracelauncher.ui.overlays.HomepageEditorScreen(
                         uiState, actions, actions.toggleFavorite, actions.reorderFavorites, onDone = back)
                     SettingsPage.AppList -> com.galaxyrio.gracelauncher.ui.overlays.AppListEditorScreen(uiState, actions, back)
