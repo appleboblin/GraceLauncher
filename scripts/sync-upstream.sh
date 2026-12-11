@@ -27,17 +27,23 @@ build_and_test() {
         echo "No flake.nix on this branch; skipping the build. Build it yourself before merging." >&2
         return
     fi
-    command -v nix >/dev/null || die "nix isn't installed; build it yourself, then run with --finish"
+    command -v nix >/dev/null || die "nix isn't installed; install it, or build it yourself, push this branch and open the PR yourself"
     echo "Building and running unit tests..."
     nix develop --command bash ./gradlew :app:testDebugUnitTest :app:assembleDebug \
         || die "the build or tests failed; fix them on this branch, commit, then run with --finish"
 }
 
-# The upstream commit this branch merged: the second parent of its merge commit.
+# The upstream commit this branch merged: the second parent of its newest upstream
+# merge. Build fixes may be committed on top of that merge.
 merged_upstream_sha() {
-    git rev-parse -q --verify HEAD^2 >/dev/null || return 1
-    git merge-base --is-ancestor HEAD^2 "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH" || return 1
-    git rev-parse --short HEAD^2
+    local merge
+    for merge in $(git rev-list --merges --first-parent "$FORK_REMOTE/$FORK_BRANCH..HEAD"); do
+        if git merge-base --is-ancestor "$merge^2" "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
+            git rev-parse --short "$merge^2"
+            return
+        fi
+    done
+    return 1
 }
 
 fork_repo() {
@@ -70,7 +76,7 @@ if [[ ${1:-} == --finish ]]; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null \
         && die "the merge isn't committed yet: git add the resolved files, then git commit --no-edit"
     [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit them first"
-    sha=$(merged_upstream_sha) || die "this branch's last commit isn't a merge of $UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
+    sha=$(merged_upstream_sha) || die "this branch has no merge of $UPSTREAM_REMOTE/$UPSTREAM_BRANCH on top of $FORK_REMOTE/$FORK_BRANCH"
     build_and_test
     open_pr "$sha"
     exit
@@ -95,6 +101,8 @@ sha=$(git rev-parse --short "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH")
 branch="sync/upstream-$sha"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null \
     && die "branch $branch already exists: switch to it and run with --finish, or delete it to start over"
+git rev-parse -q --verify "refs/remotes/$FORK_REMOTE/$branch" >/dev/null \
+    && die "$FORK_REMOTE already has $branch: check it out and run with --finish, or delete it there to start over"
 # --no-track: the branch must not track main, or a plain git push could land on main.
 git switch --no-track -c "$branch" "$FORK_REMOTE/$FORK_BRANCH"
 
