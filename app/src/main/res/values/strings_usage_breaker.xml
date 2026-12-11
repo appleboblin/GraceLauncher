@@ -7,6 +7,8 @@
     <string name="usage_breaker_explanation">A notification asks whether you want to keep going each time an app’s total screen time today reaches one of the times below. Each app is counted separately, starting again at midnight. Apps are never blocked.</string>
     <string name="usage_breaker_usage_access">Allow usage access so Grace can tell how long an app has been open</string>
     <string name="usage_breaker_notification_access">Allow notification access so Grace can send reminders while you use other apps</string>
+    <string name="usage_breaker_notifications_off_title">Notifications are off</string>
+    <string name="usage_breaker_notifications_off">Allow notifications so usage breaker reminders can appear</string>
     <string name="usage_breaker_apps">Apps to watch</string>
     <string name="usage_breaker_apps_description">Choose apps you tend to use for longer than you meant to.</string>
     <string name="usage_breaker_times">Remind me after</string>

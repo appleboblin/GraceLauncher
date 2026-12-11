@@ -12,6 +12,7 @@ import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.galaxyrio.gracelauncher.MainActivity
 import com.galaxyrio.gracelauncher.R
 import kotlinx.coroutines.delay
@@ -107,15 +108,18 @@ internal class UsageBreakerTracker(
         totals[pkg] = (totals[pkg] ?: 0L) + (time - maxOf(from, dayStart)).coerceAtLeast(0)
     }
 
-    /** The newest reminder reached by an app in use, once. A split-screen pair reports one each check. */
+    /** The newest reminder reached by an app in use. Mark it with [shown] once it is posted. */
     fun due(now: Long): UsageReminder? {
         for (pkg in active.keys) {
             val reached = reached(used(pkg, now))
-            if (reached <= (reminded[pkg] ?: 0)) continue
-            reminded[pkg] = reached
-            return UsageReminder(pkg, reached)
+            if (reached > (reminded[pkg] ?: 0)) return UsageReminder(pkg, reached)
         }
         return null
+    }
+
+    /** Records a reminder that was actually posted, so it is not repeated. */
+    fun shown(reminder: UsageReminder) {
+        reminded[reminder.packageName] = maxOf(reminded[reminder.packageName] ?: 0, reminder.minutes)
     }
 
     /** After a restart, do not repeat reminders that were already reached. */
@@ -164,7 +168,10 @@ internal suspend fun watchUsageBreaker(context: Context, settings: UsageBreakerS
                 cursor = end
                 if (history.restarted) active.skipReached(end)
                 history.restarted = false
-                active.due(end)?.let { UsageBreakerNotification.show(context, it, settings.showDuringDnd) }
+                active.due(end)?.let { reminder ->
+                    // Leave it due when notifications are off, so it is not lost.
+                    if (UsageBreakerNotification.show(context, reminder, settings.showDuringDnd)) active.shown(reminder)
+                }
                 active.untilNext(end)?.let { wait = minOf(wait, it + 1_000L) }
             } else tracker = null
         }
@@ -196,8 +203,10 @@ private object UsageBreakerNotification {
     // A separate channel, because Android lets an app set Do Not Disturb bypass only when it creates a channel.
     private const val DndChannelId = "usage_breaker_reminders_dnd"
 
-    fun show(context: Context, reminder: UsageReminder, showDuringDnd: Boolean) {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    /** Returns whether the reminder was posted; a blocked notification must stay due. */
+    fun show(context: Context, reminder: UsageReminder, showDuringDnd: Boolean): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         val channelId = if (showDuringDnd) DndChannelId else ChannelId
         // High importance shows it over the app in use. A short vibration, no sound.
         manager.createNotificationChannel(NotificationChannel(channelId, context.getString(
@@ -224,7 +233,7 @@ private object UsageBreakerNotification {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
-        runCatching { manager.notify(NotificationId, notification) }
+        return runCatching { manager.notify(NotificationId, notification) }.isSuccess
     }
 
 }

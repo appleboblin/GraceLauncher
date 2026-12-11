@@ -7,22 +7,23 @@ import org.junit.Test
 class UsageBreakerTest {
     private fun min(value: Int) = value * 60_000L
     private fun tracker() = UsageBreakerTracker(setOf("video", "social"))
+    private fun UsageBreakerTracker.dueShown(now: Long): UsageReminder? = due(now)?.also(::shown)
 
     @Test fun remindsOnceAtEachThreshold() {
         val tracker = tracker()
         tracker.resume("video", "A", 0)
         assertNull(tracker.due(min(5) - 1))
-        assertEquals(UsageReminder("video", 5), tracker.due(min(5)))
+        assertEquals(UsageReminder("video", 5), tracker.dueShown(min(5)))
         assertNull(tracker.due(min(9)))
         // A late check reports only the newest threshold.
-        assertEquals(UsageReminder("video", 30), tracker.due(min(31)))
+        assertEquals(UsageReminder("video", 30), tracker.dueShown(min(31)))
     }
 
     @Test fun usesTheChosenReminderTimes() {
         val tracker = UsageBreakerTracker(setOf("video"), listOf(3, 7))
         tracker.resume("video", "A", 0)
-        assertEquals(3, tracker.due(min(4))?.minutes)
-        assertEquals(7, tracker.due(min(7))?.minutes)
+        assertEquals(3, tracker.dueShown(min(4))?.minutes)
+        assertEquals(7, tracker.dueShown(min(7))?.minutes)
         assertNull(tracker.due(min(240)))
     }
 
@@ -64,8 +65,18 @@ class UsageBreakerTest {
         val tracker = tracker()
         tracker.resume("video", "A", 0)
         tracker.resume("social", "B", 0)
-        assertEquals(UsageReminder("video", 5), tracker.due(min(5)))
+        assertEquals(UsageReminder("video", 5), tracker.dueShown(min(5)))
         assertEquals(UsageReminder("social", 5), tracker.due(min(5)))
+    }
+
+    @Test fun reminderStaysDueUntilItIsShown() {
+        val tracker = tracker()
+        tracker.resume("video", "A", 0)
+        assertEquals(UsageReminder("video", 5), tracker.due(min(5)))
+        // A post that failed, for example with notifications off, must not consume it.
+        assertEquals(UsageReminder("video", 5), tracker.due(min(5)))
+        tracker.shown(UsageReminder("video", 5))
+        assertNull(tracker.due(min(5)))
     }
 
     @Test fun ignoresTimeBeforeMidnight() {
@@ -82,12 +93,12 @@ class UsageBreakerTest {
         history.startDay(1)
         fun used(minutes: List<Int>) = UsageBreakerTracker(setOf("video"), minutes, reminded = history.reminded)
             .also { it.resume("video", "A", 0) }
-        assertEquals(10, used(listOf(5, 10)).due(min(12))?.minutes)
+        assertEquals(10, used(listOf(5, 10)).dueShown(min(12))?.minutes)
         assertNull(used(listOf(1, 5, 10)).due(min(12)))
         // A newly added time that has passed is reported, not skipped.
-        assertEquals(12, used(listOf(5, 12)).due(min(12))?.minutes)
+        assertEquals(12, used(listOf(5, 12)).dueShown(min(12))?.minutes)
         history.startDay(2)
-        assertEquals(5, used(listOf(5)).due(min(6))?.minutes)
+        assertEquals(5, used(listOf(5)).dueShown(min(6))?.minutes)
     }
 
     @Test fun movingBetweenActivitiesOfOneAppKeepsCounting() {
