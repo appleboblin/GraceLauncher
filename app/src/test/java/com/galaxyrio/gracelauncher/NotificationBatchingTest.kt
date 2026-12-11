@@ -2,10 +2,14 @@ package com.galaxyrio.gracelauncher
 
 import android.app.Notification
 import com.galaxyrio.gracelauncher.data.notifications.BatchCandidate
+import com.galaxyrio.gracelauncher.data.notifications.HeldNotification
 import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
 import com.galaxyrio.gracelauncher.data.notifications.NotificationIconStyle
+import com.galaxyrio.gracelauncher.data.notifications.RescheduleAction
+import com.galaxyrio.gracelauncher.data.notifications.deliverySchedule
 import com.galaxyrio.gracelauncher.data.notifications.isMarkAsReadTitle
 import com.galaxyrio.gracelauncher.data.notifications.nextDelivery
+import com.galaxyrio.gracelauncher.data.notifications.reschedulePlan
 import com.galaxyrio.gracelauncher.data.notifications.shouldHold
 import com.galaxyrio.gracelauncher.data.notifications.stillHeld
 import com.galaxyrio.gracelauncher.data.notifications.updatedSinceCleared
@@ -127,5 +131,78 @@ class NotificationBatchingTest {
         assertTrue(updatedSinceCleared(seenWhen = 900, notificationWhen = 1_500))
         // Entries saved before `when` was recorded are never treated as updated.
         assertFalse(updatedSinceCleared(seenWhen = 0, notificationWhen = 1_500))
+    }
+
+    private fun held(key: String = "mail", releaseAt: java.time.Instant, delivered: Boolean = false,
+        cleared: Boolean = false) = HeldNotification(key, releaseAt.toEpochMilli(), delivered, cleared)
+
+    @Test fun addingADeliveryTimeMovesWaitingNotificationsToIt() {
+        // Held at 00:10 for 07:00; adding 00:18 releases them at 00:18 instead.
+        val now = at("2026-12-02T00:10").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = listOf(7 * 60, 18))
+        assertEquals(listOf(RescheduleAction.Move("mail", at("2026-12-02T00:18").toEpochMilli())),
+            reschedulePlan(listOf(held(releaseAt = at("2026-12-02T07:00"))), now, settings, zone))
+    }
+
+    @Test fun removingADeliveryTimeMovesItsNotificationsToTheNextRemainingOne() {
+        val now = at("2026-12-02T06:50").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = listOf(9 * 60, 20 * 60))
+        assertEquals(listOf(RescheduleAction.Move("mail", at("2026-12-02T09:00").toEpochMilli())),
+            reschedulePlan(listOf(held(releaseAt = at("2026-12-02T07:00"))), now, settings, zone))
+    }
+
+    @Test fun theWholeHeldQueueMovesTogetherIncludingDeliveredItems() {
+        val now = at("2026-12-02T09:30").toEpochMilli()
+        val next = at("2026-12-02T12:00").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        val plan = reschedulePlan(listOf(
+            held("waiting", at("2026-12-02T16:00")),
+            held("delivered", at("2026-12-02T20:00"), delivered = true),
+        ), now, settings, zone)
+        assertEquals(listOf(RescheduleAction.Move("waiting", next), RescheduleAction.Move("delivered", next)), plan)
+    }
+
+    @Test fun clearedAndAlreadyDueNotificationsAreLeftAlone() {
+        val now = at("2026-12-02T09:30").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        val plan = reschedulePlan(listOf(
+            // Waiting for its own cancel re-post.
+            held("cleared", at("2026-12-02T12:00"), cleared = true),
+            // The content reload after a restart re-posts these in a few seconds.
+            held("reloading", at("2026-12-02T09:30:03")),
+            held("overdue", at("2026-12-02T09:29")),
+            // Already at the next delivery.
+            held("already-there", at("2026-12-02T12:00")),
+        ), now, settings, zone)
+        assertTrue(plan.isEmpty())
+    }
+
+    @Test fun noDeliveryTimesReleasesEverythingNow() {
+        val now = at("2026-12-02T09:30").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = emptyList())
+        assertEquals(listOf(RescheduleAction.Release("waiting"), RescheduleAction.Release("delivered")),
+            reschedulePlan(listOf(
+                held("waiting", at("2026-12-02T12:00")),
+                held("delivered", at("2026-12-02T12:00"), delivered = true),
+            ), now, settings, zone))
+    }
+
+    @Test fun turningBatchingOffReleasesEverythingNow() {
+        val now = at("2026-12-02T09:30").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = false, deliveryMinutes = times)
+        assertEquals(listOf(RescheduleAction.Release("mail")),
+            reschedulePlan(listOf(held(releaseAt = at("2026-12-02T12:00"))), now, settings, zone))
+    }
+
+    @Test fun unrelatedSettingsDoNotChangeTheDeliverySchedule() {
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        assertEquals(settings.deliverySchedule(), settings.copy(
+            allowedPackages = setOf("sms.app"), summaryNotification = false,
+            iconStyle = NotificationIconStyle.Hidden).deliverySchedule())
+        // Order and invalid minutes do not count as a new schedule either.
+        assertEquals(settings.deliverySchedule(),
+            settings.copy(deliveryMinutes = listOf(20 * 60, -5, 8 * 60, 12 * 60)).deliverySchedule())
+        assertFalse(settings.deliverySchedule() == settings.copy(deliveryMinutes = times + 22 * 60).deliverySchedule())
+        assertFalse(settings.deliverySchedule() == settings.copy(enabled = false).deliverySchedule())
     }
 }
