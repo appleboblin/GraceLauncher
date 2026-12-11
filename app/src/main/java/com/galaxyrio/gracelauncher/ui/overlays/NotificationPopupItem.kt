@@ -39,6 +39,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.galaxyrio.gracelauncher.R
+import com.galaxyrio.gracelauncher.data.IconDisplaySettings
+import com.galaxyrio.gracelauncher.data.IconDisplayStyle
 import com.galaxyrio.gracelauncher.data.LauncherApp
 import com.galaxyrio.gracelauncher.data.NotificationTextLocation
 import com.galaxyrio.gracelauncher.data.PopupGesture
@@ -51,6 +53,8 @@ import com.galaxyrio.gracelauncher.ui.components.CardSwipeAction
 import com.galaxyrio.gracelauncher.ui.components.SwipeDismissContainer
 import com.galaxyrio.gracelauncher.ui.components.displayStyle
 import com.galaxyrio.gracelauncher.ui.components.notificationTime
+import com.galaxyrio.gracelauncher.ui.theme.LocalLauncherAppearance
+import com.galaxyrio.gracelauncher.ui.theme.effectiveDisplay
 import com.galaxyrio.gracelauncher.ui.theme.FontShadowText as Text
 import kotlinx.coroutines.launch
 
@@ -64,6 +68,9 @@ internal fun NotificationPopupItem(
     performGesture: suspend (PopupGesture) -> Boolean,
     modifier: Modifier = Modifier,
     gesturesEnabled: Boolean = true,
+    // Set for cards in the notification summary, which also follow the list preview options.
+    // App pop-ups leave it null and always show the full icon and text.
+    summaryIcons: NotificationIconStyle? = null,
     dismissResistance: Int = 75,
     dismissThresholdDp: Int = 72,
     onAction: (AppNotificationAction, String?, Boolean) -> NotificationActionResult = { _, _, _ -> NotificationActionResult.Unavailable },
@@ -72,6 +79,16 @@ internal fun NotificationPopupItem(
     val scope = rememberCoroutineScope()
     val display = remember(notification, settings.reduceRepeatedSenders) { notification.forDisplay(settings.reduceRepeatedSenders) }
     val icon = rememberNotificationImage(notification.icon)
+    val summary = summaryIcons != null
+    // Null hides the leading icon; dot settings (shape, color) always come from the Icon designer.
+    val designerDisplay = app.effectiveDisplay(LocalLauncherAppearance.current)
+    val iconDisplay = when (summaryIcons) {
+        null -> IconDisplaySettings()
+        NotificationIconStyle.Follow -> designerDisplay
+        NotificationIconStyle.Full -> designerDisplay.copy(style = IconDisplayStyle.Full)
+        NotificationIconStyle.Dot -> designerDisplay.copy(style = IconDisplayStyle.Dot)
+        NotificationIconStyle.Hidden -> null
+    }?.takeUnless { it.style == IconDisplayStyle.Hidden }
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -131,14 +148,17 @@ internal fun NotificationPopupItem(
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
             .padding(12.dp)) {
             val wide = settings.widerNotificationDetails
+            val singleLine = summary && settings.singleLineNotificationPreviews
             val doubleTap = replyTarget == null && resolveGesture(PopupGesture.DoubleTap) != null
             Column(Modifier.fillMaxWidth().combinedClickable(enabled = interactive && (notification.canOpen || doubleTap),
                 onClick = { if (notification.canOpen) onOpen() },
                 onDoubleClick = if (doubleTap) ({ scope.launch { performGesture(PopupGesture.DoubleTap) } }) else null)) {
-                Row(verticalAlignment = if (wide) Alignment.CenterVertically else Alignment.Top) {
-                    if (icon != null) Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                    else AppIcon(app, size = 36.dp)
-                    Spacer(Modifier.width(22.dp))
+                Row(verticalAlignment = if (wide || (summary && settings.centerNotificationIcons)) Alignment.CenterVertically else Alignment.Top) {
+                    if (iconDisplay != null) {
+                        if (icon != null) Image(icon, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        else AppIcon(app, size = 36.dp, display = iconDisplay)
+                        Spacer(Modifier.width(22.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         val base = MaterialTheme.typography.bodyLarge
                         val title = LocalListAppearance.current.notificationTitle.displayStyle(NotificationTextLocation.Popup,
@@ -154,16 +174,16 @@ internal fun NotificationPopupItem(
                             modifier = Modifier.testTag("notification_header:${notification.key}"))
                         if (!wide && display.text.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            NotificationBody(display)
+                            NotificationBody(display, singleLine)
                         }
                     }
                 }
                 if (wide && display.text.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    NotificationBody(display)
+                    NotificationBody(display, singleLine)
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 58.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = if (wide || iconDisplay == null) 0.dp else 58.dp)) {
                 if (settings.notificationProgress) notification.progress?.let {
                     Spacer(Modifier.height(8.dp))
                     NotificationProgressIndicator(it)
@@ -246,10 +266,12 @@ private fun PopupGestureAction?.cardSwipe(): CardSwipeAction? = when (this) {
 }
 
 @Composable
-private fun NotificationBody(display: AppNotification) {
+private fun NotificationBody(display: AppNotification, singleLine: Boolean) {
     val style = LocalListAppearance.current.notificationBody.displayStyle(NotificationTextLocation.Popup,
         body = true, base = MaterialTheme.typography.bodyMedium)
-    Text(display.text, style = style, modifier = Modifier.testTag("notification_body:${display.key}"))
+    Text(if (singleLine) display.text.replace('\n', ' ') else display.text,
+        maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, style = style,
+        modifier = Modifier.testTag("notification_body:${display.key}"))
 }
 
 @Composable

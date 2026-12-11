@@ -233,6 +233,7 @@ fun LauncherRoute(
         screenFlowPending = false
         viewModel.refreshProfiles()
     }
+    val notificationBatchRequested by viewModel.notificationBatchRequested.collectAsStateWithLifecycle()
     val tasksPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         screenFlowPending = false
         viewModel.refreshTasks()
@@ -477,6 +478,15 @@ fun LauncherRoute(
                 else Toast.makeText(context, R.string.media_control_unavailable, Toast.LENGTH_SHORT).show()
             }
         },
+        openBatchNotification = { key, revision ->
+            viewModel.openBatchNotification(key, revision).also { opened ->
+                if (!opened) Toast.makeText(context, R.string.notification_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        },
+        clearBatchNotification = viewModel::clearBatchNotification,
+        clearNotificationBatch = viewModel::clearNotificationBatch,
+        notificationBatchSeen = viewModel::notificationBatchSeen,
+        setNotificationBatching = viewModel::setNotificationBatching,
         requestDefaultHome = {
             runCatching { launchScreenFlow { homeRoleLauncher.launch(DefaultHome.requestIntent(context)) } }
                 .onFailure { openSystemApp(Intent(Settings.ACTION_HOME_SETTINGS)) }
@@ -658,6 +668,8 @@ fun LauncherRoute(
             uiState = uiState,
             widgetEditRequest = widgetEditRequest,
             returnHomeRequests = viewModel.returnHomeRequests,
+            notificationBatchRequested = notificationBatchRequested,
+            onNotificationBatchShown = viewModel::notificationBatchShown,
             preserveScreenOnReturn = { screenFlowPending || viewModel.privateSpaceController.state.value.authenticating },
             onCalendarHomeVisible = viewModel::setCalendarHomeVisible,
             onDateClick = { launchScreenFlow { permissionLauncher.launch(Manifest.permission.READ_CALENDAR) } },
@@ -690,6 +702,8 @@ fun LauncherRoute(
 internal fun LauncherScreen(
     uiState: LauncherUiState,
     returnHomeRequests: Flow<Unit> = emptyFlow(),
+    notificationBatchRequested: Boolean = false,
+    onNotificationBatchShown: () -> Unit = {},
     onDateClick: () -> Unit,
     onClockClick: () -> Unit,
     onLaunchApp: (LauncherApp) -> Unit,
@@ -931,6 +945,13 @@ internal fun LauncherScreen(
     )
     LaunchedEffect(returnHomeRequests) {
         returnHomeRequests.collect { returnHome() }
+    }
+    LaunchedEffect(notificationBatchRequested) {
+        if (notificationBatchRequested) {
+            drawerOpen = false; selectedLetter = null; editingHome = false
+            overlay = LauncherOverlay.NotificationBatch
+            onNotificationBatchShown()
+        }
     }
     LaunchedEffect(widgetEditRequest) {
         if (widgetEditRequest > 0) {
@@ -1355,6 +1376,7 @@ internal fun LauncherScreen(
                 onFolderDragEnd = endFolderDrag,
                 onMediaCommand = actions.controlMedia,
                 onDismissMedia = actions.dismissMedia,
+                onOpenNotificationBatch = { overlay = LauncherOverlay.NotificationBatch },
                 modifier = Modifier.fillMaxSize(),
             )
            } else if (page != 0) {

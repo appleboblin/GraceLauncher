@@ -5,15 +5,14 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Held notification keys can contain app-defined tags such as conversation IDs. -->
+        <exclude domain="sharedpref" path="notification_batching.xml"/>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
         -->
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="notification_batching.xml"/>
     </device-transfer>
-    -->
 </data-extraction-rules>

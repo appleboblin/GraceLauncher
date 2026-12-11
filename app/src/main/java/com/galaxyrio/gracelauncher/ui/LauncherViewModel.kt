@@ -94,6 +94,9 @@ import com.galaxyrio.gracelauncher.data.BuiltInCategoryIds
 import com.galaxyrio.gracelauncher.data.notifications.NotificationAppId
 import com.galaxyrio.gracelauncher.data.notifications.AppNotification
 import com.galaxyrio.gracelauncher.data.notifications.appNotifications
+import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchState
+import com.galaxyrio.gracelauncher.data.notifications.defaultAllowedPackages
+import com.galaxyrio.gracelauncher.data.notifications.notificationBatcher
 import com.galaxyrio.gracelauncher.data.weather.BreezyWeatherRepository
 import com.galaxyrio.gracelauncher.data.weather.GadgetbridgeWeatherRepository
 import com.galaxyrio.gracelauncher.data.weather.WeatherConnectionMode
@@ -168,6 +171,7 @@ data class LauncherUiState(
     val media: MediaSnapshot = MediaSnapshot(),
     val notifications: Map<String, List<AppNotification>> = emptyMap(),
     val categoryNotifications: Map<NotificationAppId, Set<CategoryNotificationLevel>> = emptyMap(),
+    val notificationBatch: NotificationBatchState = NotificationBatchState(),
     val usage: com.galaxyrio.gracelauncher.data.UsageSnapshot = com.galaxyrio.gracelauncher.data.UsageSnapshot(),
     val favoriteOrder: List<String> = emptyList(),
     val weather: WeatherState = WeatherState(),
@@ -426,6 +430,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _returnHomeRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val returnHomeRequests = _returnHomeRequests.asSharedFlow()
 
+    /** Kept until the UI shows the batch: the summary notification can start the activity before composition. */
+    private val _notificationBatchRequested = MutableStateFlow(false)
+    val notificationBatchRequested = _notificationBatchRequested.asStateFlow()
+
     private var appLoadJob: Job? = null
     private var profileRefreshJob: Job? = null
     private var profileRefreshPending = false
@@ -536,6 +544,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             appNotifications.categoryState.collect { memberships -> _uiState.update { it.copy(categoryNotifications = memberships) } }
+        }
+        viewModelScope.launch {
+            notificationBatcher.state.collect { batch -> _uiState.update { it.copy(notificationBatch = batch) } }
         }
         ContextCompat.registerReceiver(application, dateReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_DATE_CHANGED)
@@ -1475,6 +1486,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun performNotificationAction(key: String, revision: Long, actionId: String, reply: String?, fromChoice: Boolean) =
         appNotifications.performAction(getApplication(), key, revision, actionId, reply, fromChoice)
+
+    fun openBatchNotification(key: String, revision: Long): Boolean = notificationBatcher.open(getApplication(), key, revision)
+    fun clearBatchNotification(key: String) = notificationBatcher.clear(key)
+    fun clearNotificationBatch() = notificationBatcher.clearAll()
+    fun notificationBatchSeen() = notificationBatcher.seen()
+    fun requestNotificationBatch() { _notificationBatchRequested.value = true }
+    fun notificationBatchShown() { _notificationBatchRequested.value = false }
+
+    /** First enable pre-selects the default SMS, phone and clock apps as allowed through. */
+    fun setNotificationBatching(enabled: Boolean) = updateSettings { current ->
+        val batching = current.notificationBatching
+        current.copy(notificationBatching = batching.copy(enabled = enabled,
+            allowedPackages = batching.allowedPackages ?: defaultAllowedPackages(getApplication())))
+    }
 
     fun renameApp(app: LauncherApp, label: String) {
         if (app.folderId == RecentlyInstalledFolderId) {

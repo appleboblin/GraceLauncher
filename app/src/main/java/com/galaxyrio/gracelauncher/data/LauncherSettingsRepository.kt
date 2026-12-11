@@ -1,6 +1,7 @@
 package com.galaxyrio.gracelauncher.data
 
 import androidx.room.withTransaction
+import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchingSettings
 import com.galaxyrio.gracelauncher.data.weather.WeatherConnectionPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -101,6 +102,7 @@ class LauncherSettingsRepository(private val database: LauncherDatabase) {
             appCategoriesJson = settings.appCategories?.let(AppCategory::encode),
             preferNonAccessibility = settings.preferNonAccessibility,
             calendarPreferencesJson = settings.calendar.encode(),
+            notificationBatchingJson = settings.notificationBatching.encode(),
         ))
     }
 
@@ -394,6 +396,7 @@ private fun LauncherSettingsEntity.toSettings() = LauncherSettings(
     appCategories = AppCategory.decode(appCategoriesJson),
     preferNonAccessibility = preferNonAccessibility,
     calendar = CalendarPreferences.decode(calendarPreferencesJson),
+    notificationBatching = NotificationBatchingSettings.decode(notificationBatchingJson),
 )
 
 private fun decodeIconPackOrder(json: String?): List<String> = runCatching {

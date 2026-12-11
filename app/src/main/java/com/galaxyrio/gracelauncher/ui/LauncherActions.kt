@@ -117,6 +117,11 @@ data class LauncherActions(
     val dismissNotification: (String, Long) -> Boolean = { _, _ -> false },
     val dismissAllNotifications: (String) -> Boolean = { false },
     val openNotification: (String, Long) -> Boolean = { _, _ -> false },
+    val openBatchNotification: (String, Long) -> Boolean = { _, _ -> false },
+    val clearBatchNotification: (String) -> Unit = {},
+    val clearNotificationBatch: () -> Unit = {},
+    val notificationBatchSeen: () -> Unit = {},
+    val setNotificationBatching: (Boolean) -> Unit = {},
     val performNotificationAction: (String, Long, String, String?, Boolean) -> NotificationActionResult =
         { _, _, _, _, _ -> NotificationActionResult.Unavailable },
     val requestWeatherAccess: () -> Unit = {},
