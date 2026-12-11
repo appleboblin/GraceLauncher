@@ -190,8 +190,12 @@ class NotificationBatchingTest {
     @Test fun turningBatchingOffReleasesEverythingNow() {
         val now = at("2026-12-02T09:30").toEpochMilli()
         val settings = NotificationBatchingSettings(enabled = false, deliveryMinutes = times)
-        assertEquals(listOf(RescheduleAction.Release("mail")),
-            reschedulePlan(listOf(held(releaseAt = at("2026-12-02T12:00"))), now, settings, zone))
+        val plan = reschedulePlan(listOf(
+            held(releaseAt = at("2026-12-02T12:00")),
+            // A cleared entry still waits for its own cancel re-post.
+            held("cleared", at("2026-12-02T12:00"), cleared = true),
+        ), now, settings, zone)
+        assertEquals(listOf(RescheduleAction.Release("mail")), plan)
     }
 
     @Test fun unrelatedSettingsDoNotChangeTheDeliverySchedule() {
