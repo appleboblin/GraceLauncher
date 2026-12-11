@@ -52,13 +52,18 @@ merged_upstream_sha() {
 }
 
 # Whether a conflicted file is binary: git's numstat between our and their version
-# shows "-" for binary files.
+# shows "-" for binary files. Diffing by path applies .gitattributes (e.g. "*.png binary").
 is_binary_conflict() {
-    local ours theirs
-    ours=$(git ls-files -u -- "$1" | awk '$3 == 2 { print $2 }')
-    theirs=$(git ls-files -u -- "$1" | awk '$3 == 3 { print $2 }')
-    [[ -n $ours && -n $theirs ]] || return 1
-    [[ $(git diff --numstat "$ours" "$theirs" | cut -f1) == - ]]
+    git ls-files -u -- "$1" | awk '$3 == 2 { ours = 1 } $3 == 3 { theirs = 1 } END { exit !(ours && theirs) }' \
+        || return 1
+    [[ $(git diff --numstat HEAD MERGE_HEAD -- "$1" | cut -f1) == - ]]
+}
+
+# Fetch exactly the two branches the sync needs, into their remote-tracking refs. Explicit
+# refspecs also work in a single-branch clone, whose fetch config leaves main out.
+fetch_refs() {
+    git fetch "$UPSTREAM_REMOTE" "+refs/heads/$UPSTREAM_BRANCH:$UPSTREAM_REF" \
+        && git fetch "$FORK_REMOTE" "+refs/heads/$FORK_BRANCH:$FORK_REF"
 }
 
 fork_repo() {
@@ -79,7 +84,7 @@ sync_master() {
 # Ends the run, failing if master couldn't be fast-forwarded.
 finish_run() {
     if (( master_failed )); then
-        echo "error: $FORK_REMOTE/$UPSTREAM_BRANCH is still behind upstream (see the warning above);" \
+        echo "error: $FORK_REMOTE/$UPSTREAM_BRANCH couldn't be brought up to date with upstream (see the warning above);" \
             "fix that, then run again (or with --finish on the sync branch)" >&2
         exit 1
     fi
@@ -119,18 +124,30 @@ if [[ ${1:-} == --finish ]]; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null \
         && die "the merge isn't committed yet: git add the resolved files, then git commit --no-edit"
     [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit them first"
-    sha=$(merged_upstream_sha) || die "this branch has no merge of $UPSTREAM_REMOTE/$UPSTREAM_BRANCH on top of $FORK_REMOTE/$FORK_BRANCH"
+    # Fetch before checking the branch: this clone's remote-tracking refs may be missing or
+    # stale. Offline, carry on with the last fetched refs so the fixes still get pushed.
+    fetched=1
+    if ! fetch_refs; then
+        echo "warning: couldn't fetch $UPSTREAM_REMOTE/$UPSTREAM_BRANCH and $FORK_REMOTE/$FORK_BRANCH; using the last fetched copies" >&2
+        fetched=0
+    fi
+    sha=$(merged_upstream_sha) \
+        || die "this branch has no merge of $UPSTREAM_REMOTE/$UPSTREAM_BRANCH on top of $FORK_REMOTE/$FORK_BRANCH (or those weren't fetched)"
     build_and_test
     # Retry master in case the first run couldn't fast-forward it.
-    git fetch "$UPSTREAM_REMOTE"
-    sync_master
+    if (( fetched )); then
+        sync_master
+    else
+        echo "warning: $FORK_REMOTE/$UPSTREAM_BRANCH wasn't checked, since upstream couldn't be fetched" >&2
+        master_failed=1
+    fi
     open_pr "$sha"
     finish_run
 fi
 
 [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit or stash them first"
 
-git fetch --multiple "$UPSTREAM_REMOTE" "$FORK_REMOTE"
+fetch_refs || die "couldn't fetch $UPSTREAM_REMOTE/$UPSTREAM_BRANCH and $FORK_REMOTE/$FORK_BRANCH"
 
 sync_master
 
