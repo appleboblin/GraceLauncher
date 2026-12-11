@@ -18,6 +18,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -198,11 +199,49 @@ class NotificationBatchingTest {
         assertEquals(listOf(RescheduleAction.Release("mail")), plan)
     }
 
+    @Test fun allowingAnAppReleasesItsHeldNotificationsNow() {
+        val now = at("2026-12-02T09:30").toEpochMilli()
+        val next = at("2026-12-02T12:00").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
+            allowedPackages = setOf("sms.app"))
+        val plan = reschedulePlan(listOf(
+            held("sms.app", at("2026-12-02T20:00")),
+            held("mail", at("2026-12-02T20:00")),
+            held("chat", at("2026-12-02T20:00"), delivered = true),
+        ), now, settings, zone)
+        assertEquals(listOf(
+            RescheduleAction.Release("sms.app"),
+            RescheduleAction.Move("mail", next),
+            RescheduleAction.Move("chat", next),
+        ), plan)
+    }
+
+    @Test fun allowingAnAppLeavesClearedAndImminentEntriesToTheirRepost() {
+        val now = at("2026-12-02T09:30").toEpochMilli()
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
+            allowedPackages = setOf("sms.app"))
+        val plan = reschedulePlan(listOf(
+            held("sms.app", at("2026-12-02T12:00"), cleared = true),
+            held("sms.app", at("2026-12-02T09:30:03")),
+        ), now, settings, zone)
+        assertTrue(plan.isEmpty())
+    }
+
+    @Test fun allowingAnAppCountsAsAChangeToApply() {
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
+            allowedPackages = setOf("sms.app"))
+        assertNotEquals(settings.deliverySchedule(),
+            settings.copy(allowedPackages = setOf("sms.app", "mail.app")).deliverySchedule())
+        // The same list in another order is not a change.
+        assertEquals(settings.deliverySchedule(),
+            settings.copy(allowedPackages = setOf("sms.app")).deliverySchedule())
+    }
+
     @Test fun unrelatedSettingsDoNotChangeTheDeliverySchedule() {
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        val settings = NotificationBatchingSettings(enabled = true, allowedPackages = setOf("sms.app"),
+            deliveryMinutes = times)
         assertEquals(settings.deliverySchedule(), settings.copy(
-            allowedPackages = setOf("sms.app"), summaryNotification = false,
-            iconStyle = NotificationIconStyle.Hidden).deliverySchedule())
+            summaryNotification = false, iconStyle = NotificationIconStyle.Hidden).deliverySchedule())
         // Order and invalid minutes do not count as a new schedule either.
         assertEquals(settings.deliverySchedule(),
             settings.copy(deliveryMinutes = listOf(20 * 60, -5, 8 * 60, 12 * 60)).deliverySchedule())

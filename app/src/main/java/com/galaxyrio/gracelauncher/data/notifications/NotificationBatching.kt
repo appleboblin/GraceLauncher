@@ -88,22 +88,29 @@ internal fun nextDelivery(now: Instant, deliveryMinutes: List<Int>, zone: ZoneId
     return null
 }
 
-/** The parts of the batching settings that decide when held notifications come out. */
-internal data class DeliverySchedule(val enabled: Boolean, val deliveryMinutes: List<Int>)
+/** The parts of the batching settings that decide what is held and when it comes out. */
+internal data class DeliverySchedule(
+    val enabled: Boolean,
+    val deliveryMinutes: List<Int>,
+    /** Apps that are not held; null until batching is first enabled. */
+    val allowedPackages: Set<String>?,
+)
 
-/** Ignores settings changes that do not affect delivery, such as the summary or icon style. */
+/** Ignores settings changes that do not affect what is held or when, such as the summary or icon style. */
 internal fun NotificationBatchingSettings.deliverySchedule() =
-    DeliverySchedule(enabled, normalized().deliveryMinutes)
+    DeliverySchedule(enabled, normalized().deliveryMinutes, allowedPackages)
 
-/** A held notification, reduced to what a delivery-schedule change needs to know. */
+/** A held notification, reduced to what applying changed settings needs to know. */
 internal data class HeldNotification(
     val key: String,
     val releaseAt: Long,
     val delivered: Boolean,
     val cleared: Boolean,
+    /** The app that posted it; defaults to [key], which lets tests name an app by its key. */
+    val packageName: String = key,
 )
 
-/** What a schedule change does with one held notification. */
+/** What applying changed settings does with one held notification. */
 internal sealed interface RescheduleAction {
     val key: String
     /** Snooze it again until [releaseAt] and save that time. */
@@ -116,8 +123,9 @@ internal sealed interface RescheduleAction {
 internal const val RescheduleGraceMillis = 5_000L
 
 /**
- * What changing to [settings] at [now] does with [entries]: move everything still held to the
- * next delivery under the new schedule, or release it now when batching is off or has no times.
+ * What changing to [settings] at [now] does with [entries]: release entries whose app is no
+ * longer held, and, when [reschedule] is set (the delivery times changed too), move the rest to
+ * the next delivery under the new schedule or release them when batching is off or has no times.
  * Cleared entries wait for their own cancel re-post. Entries due within [RescheduleGraceMillis]
  * (such as the content reload after a restart) are left to that re-post too.
  */
@@ -126,18 +134,37 @@ internal fun reschedulePlan(
     now: Long,
     settings: NotificationBatchingSettings,
     zone: ZoneId = ZoneId.systemDefault(),
+    reschedule: Boolean = true,
 ): List<RescheduleAction> {
     val next = settings.takeIf { it.enabled }
         ?.let { nextDelivery(Instant.ofEpochMilli(now), it.deliveryMinutes, zone) }
         ?.toEpochMilli()
     return entries.mapNotNull { entry ->
         if (entry.cleared || entry.releaseAt <= now + RescheduleGraceMillis) return@mapNotNull null
-        when {
-            next == null -> RescheduleAction.Release(entry.key)
-            entry.releaseAt == next -> null
-            else -> RescheduleAction.Move(entry.key, next)
+        if (next == null || !stillHeld(entry.packageName, settings)) {
+            return@mapNotNull RescheduleAction.Release(entry.key)
         }
+        if (!reschedule || entry.releaseAt == next) return@mapNotNull null
+        RescheduleAction.Move(entry.key, next)
     }
+}
+
+/** What releasing notifications from the batch does to its summary notification. */
+internal enum class SummaryAction { None, Update, Cancel }
+
+/**
+ * The summary is cancelled once the batch is empty, and otherwise updated in place while it is
+ * showing; opening the batch cancels it, so it is not brought back. A summary the user turned off
+ * is cancelled too.
+ */
+internal fun summaryActionAfterRelease(
+    batchCount: Int,
+    summaryShowing: Boolean,
+    summaryEnabled: Boolean,
+): SummaryAction = when {
+    batchCount == 0 || !summaryEnabled -> SummaryAction.Cancel
+    summaryShowing -> SummaryAction.Update
+    else -> SummaryAction.None
 }
 
 /** Whether notifications from [packageName] are still held, for a re-post of one that was held earlier. */
