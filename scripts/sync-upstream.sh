@@ -17,6 +17,11 @@ UPSTREAM_REMOTE=${UPSTREAM_REMOTE:-upstream}
 FORK_REMOTE=${FORK_REMOTE:-origin}
 UPSTREAM_BRANCH=master   # upstream's branch, mirrored as the fork's master
 FORK_BRANCH=main         # the fork's own main branch; sync PRs target it
+# Full remote-tracking refs: a local branch named e.g. "upstream/master" must never
+# stand in for the real one, or master could be fast-forwarded to the fork's commits.
+UPSTREAM_REF="refs/remotes/$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
+FORK_REF="refs/remotes/$FORK_REMOTE/$FORK_BRANCH"
+master_failed=0
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -37,8 +42,8 @@ build_and_test() {
 # merge. Build fixes may be committed on top of that merge.
 merged_upstream_sha() {
     local merge
-    for merge in $(git rev-list --merges --first-parent "$FORK_REMOTE/$FORK_BRANCH..HEAD"); do
-        if git merge-base --is-ancestor "$merge^2" "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
+    for merge in $(git rev-list --merges --first-parent "$FORK_REF..HEAD"); do
+        if git merge-base --is-ancestor "$merge^2" "$UPSTREAM_REF"; then
             git rev-parse --short "$merge^2"
             return
         fi
@@ -46,19 +51,57 @@ merged_upstream_sha() {
     return 1
 }
 
+# Whether a conflicted file is binary: git's numstat between our and their version
+# shows "-" for binary files.
+is_binary_conflict() {
+    local ours theirs
+    ours=$(git ls-files -u -- "$1" | awk '$3 == 2 { print $2 }')
+    theirs=$(git ls-files -u -- "$1" | awk '$3 == 3 { print $2 }')
+    [[ -n $ours && -n $theirs ]] || return 1
+    [[ $(git diff --numstat "$ours" "$theirs" | cut -f1) == - ]]
+}
+
 fork_repo() {
     git remote get-url "$FORK_REMOTE" \
         | sed -E 's#^.*github\.com(:[0-9]+)?[:/]##; s#/+$##; s#\.git$##'
 }
 
+# Keep the fork's master an exact copy of upstream. A fast-forward only: this fails
+# rather than overwrite anything if master ever gained its own commits. A failure is
+# remembered so the run ends with an error, and --finish tries again.
+sync_master() {
+    if ! git push "$FORK_REMOTE" "$UPSTREAM_REF:refs/heads/$UPSTREAM_BRANCH"; then
+        echo "warning: couldn't fast-forward $FORK_REMOTE/$UPSTREAM_BRANCH to upstream; continuing with $FORK_BRANCH" >&2
+        master_failed=1
+    fi
+}
+
+# Ends the run, failing if master couldn't be fast-forwarded.
+finish_run() {
+    if (( master_failed )); then
+        echo "error: $FORK_REMOTE/$UPSTREAM_BRANCH is still behind upstream (see the warning above);" \
+            "fix that, then run again (or with --finish on the sync branch)" >&2
+        exit 1
+    fi
+    exit 0
+}
+
 open_pr() {
-    local branch sha
+    local branch sha repo existing
     branch=$(git branch --show-current)
     sha=$1
     command -v gh >/dev/null || die "gh isn't installed; push $branch and open the PR yourself"
+    repo=$(fork_repo)
     # Push to a branch of the same name, never to whatever the branch tracks.
     git push -u "$FORK_REMOTE" "HEAD:refs/heads/$branch"
-    gh pr create --repo "$(fork_repo)" \
+    # Resuming with --finish after the PR was opened: the push above updated it.
+    existing=$(gh pr list --repo "$repo" --head "$branch" --state open --json url --jq '.[0].url // empty') \
+        || die "couldn't check for an open PR from $branch; open it yourself if there isn't one"
+    if [[ -n $existing ]]; then
+        echo "Pushed to the open PR: $existing"
+        return
+    fi
+    gh pr create --repo "$repo" \
         --base "$FORK_BRANCH" --head "$branch" \
         --title "Sync with upstream ($sha)" \
         --body "- Merges upstream $UPSTREAM_BRANCH at $sha into $FORK_BRANCH
@@ -78,39 +121,44 @@ if [[ ${1:-} == --finish ]]; then
     [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit them first"
     sha=$(merged_upstream_sha) || die "this branch has no merge of $UPSTREAM_REMOTE/$UPSTREAM_BRANCH on top of $FORK_REMOTE/$FORK_BRANCH"
     build_and_test
+    # Retry master in case the first run couldn't fast-forward it.
+    git fetch "$UPSTREAM_REMOTE"
+    sync_master
     open_pr "$sha"
-    exit
+    finish_run
 fi
 
 [[ -z $(git status --porcelain) ]] || die "the working tree has changes; commit or stash them first"
 
 git fetch --multiple "$UPSTREAM_REMOTE" "$FORK_REMOTE"
 
-# Keep the fork's master an exact copy of upstream. A fast-forward only: this fails
-# rather than overwrite anything if master ever gained its own commits.
-if ! git push "$FORK_REMOTE" "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH:refs/heads/$UPSTREAM_BRANCH"; then
-    echo "warning: couldn't fast-forward $FORK_REMOTE/$UPSTREAM_BRANCH to upstream; continuing with $FORK_BRANCH" >&2
-fi
+sync_master
 
-if git merge-base --is-ancestor "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH" "$FORK_REMOTE/$FORK_BRANCH"; then
+if git merge-base --is-ancestor "$UPSTREAM_REF" "$FORK_REF"; then
     echo "Already up to date with $UPSTREAM_REMOTE/$UPSTREAM_BRANCH."
-    exit
+    finish_run
 fi
 
-sha=$(git rev-parse --short "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH")
+sha=$(git rev-parse --short "$UPSTREAM_REF")
 branch="sync/upstream-$sha"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null \
     && die "branch $branch already exists: switch to it and run with --finish, or delete it to start over"
-git rev-parse -q --verify "refs/remotes/$FORK_REMOTE/$branch" >/dev/null \
-    && die "$FORK_REMOTE already has $branch: check it out and run with --finish, or delete it there to start over"
+# Ask the fork itself: the local remote-tracking ref can be stale (fetch doesn't prune)
+# or missing (a single-branch clone).
+if git ls-remote --exit-code --heads "$FORK_REMOTE" "refs/heads/$branch" >/dev/null; then
+    die "$FORK_REMOTE already has $branch: fetch and check it out, then run with --finish, or delete it there to start over"
+else
+    status=$?
+    (( status == 2 )) || die "couldn't check $FORK_REMOTE for $branch (git ls-remote exited $status)"
+fi
 # --no-track: the branch must not track main, or a plain git push could land on main.
-git switch --no-track -c "$branch" "$FORK_REMOTE/$FORK_BRANCH"
+git switch --no-track -c "$branch" "$FORK_REF"
 
 echo "Upstream commits coming in:"
-git log --oneline "$FORK_REMOTE/$FORK_BRANCH..$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
+git log --oneline "$FORK_REF..$UPSTREAM_REF"
 
 # --no-ff: always a merge commit, also when merge.ff=only is configured.
-if ! git merge --no-ff --no-edit -m "Merge $UPSTREAM_REMOTE/$UPSTREAM_BRANCH ($sha) into $FORK_BRANCH" "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
+if ! git merge --no-ff --no-edit -m "Merge $UPSTREAM_REMOTE/$UPSTREAM_BRANCH ($sha) into $FORK_BRANCH" "$UPSTREAM_REF"; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null || die "the merge failed without conflicts; see the message above"
     echo
     unmerged=$(git diff --name-only --diff-filter=U)
@@ -119,6 +167,9 @@ if ! git merge --no-ff --no-edit -m "Merge $UPSTREAM_REMOTE/$UPSTREAM_BRANCH ($s
     while IFS= read -r f; do
         if grep -qxF -- "$f" <<<"$remaining"; then
             echo "  $f    (resolve by hand)"
+        elif is_binary_conflict "$f"; then
+            # rerere neither records nor lists binary files: the fork's copy is still there.
+            echo "  $f    (binary: still the fork's copy; pick a version with git checkout --ours or --theirs)"
         else
             echo "  $f    (filled in from an earlier sync by rerere; check it)"
         fi
@@ -129,3 +180,4 @@ fi
 
 build_and_test
 open_pr "$sha"
+finish_run
