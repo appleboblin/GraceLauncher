@@ -237,6 +237,9 @@ fun LauncherRoute(
         screenFlowPending = false
         viewModel.refreshTasks()
     }
+    val postNotificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        screenFlowPending = false
+    }
     fun finishTask(id: Long) {
         viewModel.completeTask(id) { result ->
             val message = when (result) {
@@ -456,6 +459,16 @@ fun LauncherRoute(
         requestMediaAccess = {
             runCatching { launchScreenFlow { mediaAccessLauncher.launch(MediaAccess.settingsIntent(context)) } }
                 .onFailure { openSystemApp(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        },
+        requestPostNotifications = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
+                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                launchScreenFlow { postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        },
+        openNotificationSettings = {
+            openSystemApp(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
         },
         controlMedia = { sessionId, command ->
             if (!viewModel.controlMedia(sessionId, command)) {

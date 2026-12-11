@@ -8,6 +8,8 @@
         tools:node="remove" />
 
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Notifications that Grace posts itself. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="org.tasks.permission.READ_TASKS" />
     <uses-permission android:name="org.tasks.permission.WRITE_TASKS" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
