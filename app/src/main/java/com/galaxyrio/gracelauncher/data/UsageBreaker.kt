@@ -76,53 +76,63 @@ internal class UsageBreakerTracker(
     private val reminded: MutableMap<String, Int> = mutableMapOf(),
 ) {
     private val totals = mutableMapOf<String, Long>()
-    private var current: String? = null
-    private var activity: String? = null
-    private var since = 0L
+    /** Resumed activities by package; split-screen can show more than one package at once. */
+    private val active = mutableMapOf<String, MutableSet<String>>()
+    private val since = mutableMapOf<String, Long>()
 
     fun resume(pkg: String, activityName: String, time: Long) {
-        if (pkg != current) {
-            stop(time)
-            if (pkg !in packages) return
-            current = pkg
-            since = time
-        }
-        activity = activityName
+        if (pkg !in packages) return
+        val activities = active.getOrPut(pkg) { mutableSetOf() }
+        if (activities.isEmpty()) since[pkg] = time
+        activities.add(activityName)
     }
 
     fun pause(pkg: String, activityName: String, time: Long) {
         // Moving between two activities of one app may report the old one last.
-        if (pkg == current && activityName == activity) stop(time)
+        val activities = active[pkg] ?: return
+        if (!activities.remove(activityName)) return
+        if (activities.isEmpty()) {
+            active.remove(pkg)
+            close(pkg, time)
+        }
     }
 
     fun stop(time: Long) {
-        val pkg = current ?: return
-        totals[pkg] = used(pkg, time)
-        current = null
+        since.keys.toList().forEach { close(it, time) }
+        active.clear()
     }
 
-    /** The newest reminder reached by the app in use, once. */
+    private fun close(pkg: String, time: Long) {
+        val from = since.remove(pkg) ?: return
+        totals[pkg] = (totals[pkg] ?: 0L) + (time - maxOf(from, dayStart)).coerceAtLeast(0)
+    }
+
+    /** The newest reminder reached by an app in use, once. A split-screen pair reports one each check. */
     fun due(now: Long): UsageReminder? {
-        val pkg = current ?: return null
-        val reached = reached(used(pkg, now))
-        if (reached <= (reminded[pkg] ?: 0)) return null
-        reminded[pkg] = reached
-        return UsageReminder(pkg, reached)
+        for (pkg in active.keys) {
+            val reached = reached(used(pkg, now))
+            if (reached <= (reminded[pkg] ?: 0)) continue
+            reminded[pkg] = reached
+            return UsageReminder(pkg, reached)
+        }
+        return null
     }
 
     /** After a restart, do not repeat reminders that were already reached. */
     fun skipReached(now: Long) {
-        (totals.keys + listOfNotNull(current)).forEach { reminded[it] = reached(used(it, now)) }
+        (totals.keys + active.keys).forEach { reminded[it] = reached(used(it, now)) }
     }
 
-    /** Time left until the app in use reaches its next reminder. */
-    fun untilNext(now: Long): Long? {
-        val used = used(current ?: return null, now)
-        return minutes.map { it * 60_000L }.firstOrNull { it > used }?.minus(used)
-    }
+    /** Time left until the first app in use reaches its next reminder. */
+    fun untilNext(now: Long): Long? = active.keys.mapNotNull { pkg ->
+        val used = used(pkg, now)
+        minutes.map { it * 60_000L }.firstOrNull { it > used }?.minus(used)
+    }.minOrNull()
 
-    private fun used(pkg: String, now: Long): Long =
-        (totals[pkg] ?: 0L) + if (pkg == current) (now - maxOf(since, dayStart)).coerceAtLeast(0) else 0L
+    private fun used(pkg: String, now: Long): Long {
+        val start = since[pkg] ?: return totals[pkg] ?: 0L
+        return (totals[pkg] ?: 0L) + (now - maxOf(start, dayStart)).coerceAtLeast(0)
+    }
     private fun reached(used: Long) = minutes.lastOrNull { it * 60_000L <= used } ?: 0
 }
 

@@ -46,9 +46,26 @@ class UsageBreakerTest {
     @Test fun countsEachAppSeparately() {
         val tracker = tracker()
         tracker.resume("video", "A", 0)
+        tracker.pause("video", "A", min(4))
         tracker.resume("social", "A", min(4))
         assertNull(tracker.due(min(8)))
         assertEquals(UsageReminder("social", 5), tracker.due(min(9)))
+    }
+
+    @Test fun splitScreenKeepsCountingAnAppAfterTheOtherPauses() {
+        val tracker = tracker()
+        tracker.resume("video", "A", 0)
+        tracker.resume("social", "B", min(2))
+        tracker.pause("social", "B", min(4))
+        assertEquals(UsageReminder("video", 5), tracker.due(min(5)))
+    }
+
+    @Test fun splitScreenCountsBothAppsAtOnce() {
+        val tracker = tracker()
+        tracker.resume("video", "A", 0)
+        tracker.resume("social", "B", 0)
+        assertEquals(UsageReminder("video", 5), tracker.due(min(5)))
+        assertEquals(UsageReminder("social", 5), tracker.due(min(5)))
     }
 
     @Test fun ignoresTimeBeforeMidnight() {
@@ -84,6 +101,7 @@ class UsageBreakerTest {
     @Test fun restartDoesNotRepeatReminders() {
         val tracker = tracker()
         tracker.resume("social", "A", 0)
+        tracker.pause("social", "A", min(6))
         tracker.resume("video", "A", min(6))
         tracker.skipReached(min(17))
         assertNull(tracker.due(min(17)))
