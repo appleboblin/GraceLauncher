@@ -78,7 +78,7 @@ class MediaNotificationListener : NotificationListenerService() {
         // Batching decides synchronously on the main thread, so keep the settings in memory.
         scope.launch {
             LauncherDatabase.getInstance(this@MediaNotificationListener).settingsDao().observeSettings().collect { entity ->
-                notificationBatcher.settings = NotificationBatchingSettings.decode(entity?.notificationBatchingJson)
+                notificationBatcher.updateSettings(NotificationBatchingSettings.decode(entity?.notificationBatchingJson))
             }
         }
     }

@@ -60,8 +60,17 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     )
 
     @Volatile var settings: NotificationBatchingSettings? = null
+        private set
+
+    /** Remembers [value] and applies a changed delivery schedule to what is still held. */
+    fun updateSettings(value: NotificationBatchingSettings) {
+        settings = value
+        applySchedule()
+    }
 
     private val held = linkedMapOf<String, Held>()
+    /** Whether the listener is bound, so the system can be asked to re-snooze. */
+    private var listenerConnected = false
     private val content = AppNotificationStore()
     /** Keys whose content is in memory (since this process started). */
     private val contentKeys = mutableSetOf<String>()
@@ -84,6 +93,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     fun attach(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
+        listenerConnected = false
         preferences = context.getSharedPreferences(PreferencesFile, Context.MODE_PRIVATE)
         held.clear()
         runCatching { JSONArray(preferences?.getString(HeldKey, "[]")) }.getOrNull()?.let { array ->
@@ -107,7 +117,9 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
 
     fun connected(active: List<StatusBarNotification>) {
         summaryShowing = active.any(::isSummary)
+        listenerConnected = true
         sweep()
+        applySchedule()
     }
 
     /**
@@ -136,6 +148,64 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         }, ReloadDelay + ReloadGrace)
     }
 
+    /**
+     * Applies a changed delivery schedule to everything still held: moves it to the next delivery
+     * under the new schedule, or releases it when batching is off or has no times. The applied
+     * schedule is saved, so a change made while the listener was away is applied on reconnect and
+     * emissions for unrelated settings do nothing.
+     */
+    private fun applySchedule() {
+        val current = settings ?: return
+        if (preferences == null) return
+        val schedule = current.deliverySchedule()
+        val applied = readAppliedSchedule()
+        if (applied == schedule) return
+        if (applied == null) {
+            // First run with this version: already-held notifications already follow this schedule.
+            saveAppliedSchedule(schedule)
+            return
+        }
+        if (!listenerConnected) return
+        val time = now()
+        val plan = reschedulePlan(held.values.map {
+            HeldNotification(it.key, it.releaseAt, it.delivered, it.cleared)
+        }, time, current)
+        var changed = false
+        var failed = false
+        plan.forEach { action ->
+            when (action) {
+                is RescheduleAction.Move -> if (resnooze(action.key, action.releaseAt - time)) {
+                    held[action.key]?.let { held[action.key] = it.copy(releaseAt = action.releaseAt) }
+                    changed = true
+                } else failed = true
+                is RescheduleAction.Release -> if (resnooze(action.key, ReleaseDelay)) {
+                    held[action.key]?.let { held[action.key] = it.copy(releaseAt = time + ReleaseDelay) }
+                    changed = true
+                } else failed = true
+            }
+        }
+        if (changed) { save(); publish() }
+        // A failed snooze keeps the old release time; leave the schedule unapplied so a reconnect
+        // or the next settings emission tries again.
+        if (!failed) saveAppliedSchedule(schedule)
+    }
+
+    private fun readAppliedSchedule(): DeliverySchedule? {
+        val saved = preferences?.getString(AppliedScheduleKey, null) ?: return null
+        return runCatching {
+            val json = JSONObject(saved)
+            val minutes = json.optJSONArray("deliveryMinutes") ?: return@runCatching null
+            DeliverySchedule(json.optBoolean("enabled"), (0 until minutes.length()).map { minutes.getInt(it) })
+        }.getOrNull()
+    }
+
+    private fun saveAppliedSchedule(schedule: DeliverySchedule) {
+        preferences?.edit {
+            putString(AppliedScheduleKey, JSONObject().put("enabled", schedule.enabled)
+                .put("deliveryMinutes", JSONArray(schedule.deliveryMinutes)).toString())
+        }
+    }
+
     /** Decides before any other work, so a snooze lands before the system's delayed alert. */
     fun decide(sbn: StatusBarNotification): BatchDecision {
         val settings = settings ?: return BatchDecision.Deliver
@@ -157,6 +227,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             if (next == null) {
                 // Batching was turned off, or this app is never or no longer held: let it through as a normal notification.
                 held.remove(sbn.key); save(); content.removed(sbn.key); publish()
+                if (state.value.count == 0) cancelSummary()
                 return BatchDecision.Deliver
             }
             if (!existing.delivered && !existing.groupSummary) announceNew = true
@@ -198,6 +269,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     }
 
     fun disconnected() {
+        listenerConnected = false
         snoozedNotifications = { emptyList() }
         resnooze = { _, _ -> false }
         handler.removeCallbacks(settle)
@@ -394,6 +466,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     private companion object {
         const val PreferencesFile = "notification_batching"
         const val HeldKey = "held"
+        const val AppliedScheduleKey = "applied_schedule"
         /** Re-posts arrive at the end of the snooze; allow for alarm skew. */
         const val RepostTolerance = 5_000L
         /** Re-posts for one delivery arrive within a second; announce once they settle. */
@@ -403,6 +476,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         const val ReloadGrace = 12_000L
         /** How soon the system re-posts a cleared notification so it can be cancelled. */
         const val ClearDelay = 1_000L
+        /** How soon the system re-posts a notification that is released now. */
+        const val ReleaseDelay = 1_000L
         /** A held notification not re-posted this long after its delivery was cancelled by its app. */
         const val StaleAfter = 10 * 60_000L
     }

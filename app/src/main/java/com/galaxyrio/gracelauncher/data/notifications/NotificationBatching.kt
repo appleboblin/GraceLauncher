@@ -88,6 +88,58 @@ internal fun nextDelivery(now: Instant, deliveryMinutes: List<Int>, zone: ZoneId
     return null
 }
 
+/** The parts of the batching settings that decide when held notifications come out. */
+internal data class DeliverySchedule(val enabled: Boolean, val deliveryMinutes: List<Int>)
+
+/** Ignores settings changes that do not affect delivery, such as the summary or icon style. */
+internal fun NotificationBatchingSettings.deliverySchedule() =
+    DeliverySchedule(enabled, normalized().deliveryMinutes)
+
+/** A held notification, reduced to what a delivery-schedule change needs to know. */
+internal data class HeldNotification(
+    val key: String,
+    val releaseAt: Long,
+    val delivered: Boolean,
+    val cleared: Boolean,
+)
+
+/** What a schedule change does with one held notification. */
+internal sealed interface RescheduleAction {
+    val key: String
+    /** Snooze it again until [releaseAt] and save that time. */
+    data class Move(override val key: String, val releaseAt: Long) : RescheduleAction
+    /** Snooze it briefly so the system re-posts it and batching delivers it now. */
+    data class Release(override val key: String) : RescheduleAction
+}
+
+/** A notification due this soon is about to be re-posted; leave it to that re-post. */
+internal const val RescheduleGraceMillis = 5_000L
+
+/**
+ * What changing to [settings] at [now] does with [entries]: move everything still held to the
+ * next delivery under the new schedule, or release it now when batching is off or has no times.
+ * Cleared entries wait for their own cancel re-post. Entries due within [RescheduleGraceMillis]
+ * (such as the content reload after a restart) are left to that re-post too.
+ */
+internal fun reschedulePlan(
+    entries: List<HeldNotification>,
+    now: Long,
+    settings: NotificationBatchingSettings,
+    zone: ZoneId = ZoneId.systemDefault(),
+): List<RescheduleAction> {
+    val next = settings.takeIf { it.enabled }
+        ?.let { nextDelivery(Instant.ofEpochMilli(now), it.deliveryMinutes, zone) }
+        ?.toEpochMilli()
+    return entries.mapNotNull { entry ->
+        if (entry.cleared || entry.releaseAt <= now + RescheduleGraceMillis) return@mapNotNull null
+        when {
+            next == null -> RescheduleAction.Release(entry.key)
+            entry.releaseAt == next -> null
+            else -> RescheduleAction.Move(entry.key, next)
+        }
+    }
+}
+
 /** Whether notifications from [packageName] are still held, for a re-post of one that was held earlier. */
 internal fun stillHeld(packageName: String, settings: NotificationBatchingSettings): Boolean =
     settings.enabled && packageName !in settings.allowedPackages.orEmpty()
