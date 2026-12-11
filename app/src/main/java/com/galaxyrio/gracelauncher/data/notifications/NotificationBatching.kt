@@ -88,6 +88,18 @@ internal fun nextDelivery(now: Instant, deliveryMinutes: List<Int>, zone: ZoneId
     return null
 }
 
+/** Whether notifications from [packageName] are still held, for a re-post of one that was held earlier. */
+internal fun stillHeld(packageName: String, settings: NotificationBatchingSettings): Boolean =
+    settings.enabled && packageName !in settings.allowedPackages.orEmpty()
+
+/**
+ * Whether the app updated a cleared notification after it was cleared, while the system still held
+ * it. Uses the notification's own `when`: the system's re-post keeps it, but stamps a new post time.
+ * [clearedAt] is 0 for entries saved before it was recorded; those are never treated as updated.
+ */
+internal fun updatedAfterClear(clearedAt: Long, notificationWhen: Long): Boolean =
+    clearedAt > 0 && notificationWhen > clearedAt
+
 /** Whether a group member was posted in the same burst as its group summary. */
 internal fun postedTogether(summaryPostTime: Long, memberPostTime: Long): Boolean =
     kotlin.math.abs(summaryPostTime - memberPostTime) <= 2_000L

@@ -7,6 +7,8 @@ import com.galaxyrio.gracelauncher.data.notifications.NotificationIconStyle
 import com.galaxyrio.gracelauncher.data.notifications.isMarkAsReadTitle
 import com.galaxyrio.gracelauncher.data.notifications.nextDelivery
 import com.galaxyrio.gracelauncher.data.notifications.shouldHold
+import com.galaxyrio.gracelauncher.data.notifications.stillHeld
+import com.galaxyrio.gracelauncher.data.notifications.updatedAfterClear
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -108,5 +110,20 @@ class NotificationBatchingTest {
 
     @Test fun deliveryTimesAreNormalized() {
         assertEquals(listOf(60, 600), NotificationBatchingSettings(deliveryMinutes = listOf(600, 60, 600, 1440, -1)).normalized().deliveryMinutes)
+    }
+
+    @Test fun aHeldNotificationIsReleasedOnceItsAppIsDeselected() {
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        assertTrue(stillHeld("mail", settings))
+        assertFalse(stillHeld("mail", settings.copy(allowedPackages = setOf("mail"))))
+        assertFalse(stillHeld("mail", settings.copy(enabled = false)))
+    }
+
+    @Test fun onlyAnUpdateAfterClearingCountsAsNew() {
+        // The system's re-post of the cleared copy keeps the notification's original `when`.
+        assertFalse(updatedAfterClear(clearedAt = 1_000, notificationWhen = 900))
+        assertTrue(updatedAfterClear(clearedAt = 1_000, notificationWhen = 1_500))
+        // Entries saved before clearedAt existed are never treated as updated.
+        assertFalse(updatedAfterClear(clearedAt = 0, notificationWhen = 1_500))
     }
 }

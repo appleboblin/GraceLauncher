@@ -90,6 +90,7 @@ class MediaNotificationListener : NotificationListenerService() {
             mediaNotifications.connected(notifications)
             appNotifications.connected(notifications, appRanking(currentRanking), context = this) { key -> runCatching { cancelNotification(key) }.isSuccess }
             notificationBatcher.snoozedNotifications = { snoozedNotifications.orEmpty().toList() }
+            notificationBatcher.resnooze = { key, duration -> runCatching { snoozeNotification(key, duration) }.isSuccess }
             notificationBatcher.connected(notifications)
             notificationBatcher.reloadContent { key, duration -> runCatching { snoozeNotification(key, duration) }.isSuccess }
         } catch (_: RuntimeException) {

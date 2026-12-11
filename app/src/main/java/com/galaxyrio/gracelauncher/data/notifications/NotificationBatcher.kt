@@ -55,6 +55,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val cleared: Boolean = false,
         /** When it first arrived; each re-post carries the delivery time instead. */
         val firstPosted: Long = 0L,
+        /** When it was cleared; a re-post the app updated after this is a new notification. */
+        val clearedAt: Long = 0L,
     )
 
     @Volatile var settings: NotificationBatchingSettings? = null
@@ -67,6 +69,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     private val groupPostTimes = mutableMapOf<String, Long>()
     /** The system's snoozed notifications; set while the listener is connected. */
     var snoozedNotifications: () -> List<StatusBarNotification> = { emptyList() }
+    /** Changes the system's snooze of a held notification; set while the listener is connected. */
+    var resnooze: (key: String, durationMillis: Long) -> Boolean = { _, _ -> false }
     private val systemComponents = mutableMapOf<String, Boolean>()
     private var preferences: android.content.SharedPreferences? = null
     private var appContext: Context? = null
@@ -88,7 +92,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                 val key = item.optString("key").takeIf(String::isNotEmpty) ?: continue
                 held[key] = Held(key, item.optString("package"), item.optString("group"),
                     item.optBoolean("groupSummary"), item.optLong("releaseAt"),
-                    item.optBoolean("delivered"), item.optBoolean("cleared"), item.optLong("firstPosted"))
+                    item.optBoolean("delivered"), item.optBoolean("cleared"), item.optLong("firstPosted"),
+                    item.optLong("clearedAt"))
             }
         }
         content.connected(emptyList(), context = context) { key -> clear(key); true }
@@ -136,15 +141,21 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val settings = settings ?: return BatchDecision.Deliver
         val time = now()
         val existing = held[sbn.key]
+        if (existing != null && existing.cleared && updatedAfterClear(existing.clearedAt, sbn.notification.`when`)) {
+            // The app updated it while the system still held the cleared copy: it's a new notification.
+            held.remove(sbn.key); save()
+            return decide(sbn)
+        }
         if (existing != null && time >= existing.releaseAt - RepostTolerance) {
             // The system's re-post at delivery time.
             if (existing.cleared) {
                 held.remove(sbn.key); save()
                 return BatchDecision.Cancel
             }
-            val next = settings.takeIf { it.enabled && !isSystemComponent(sbn.packageName) }?.let { nextDelivery(Instant.ofEpochMilli(time), it.deliveryMinutes) }
+            val next = settings.takeIf { stillHeld(sbn.packageName, it) && !isSystemComponent(sbn.packageName) }
+                ?.let { nextDelivery(Instant.ofEpochMilli(time), it.deliveryMinutes) }
             if (next == null) {
-                // Batching was turned off, or this app is never held: let it through as a normal notification.
+                // Batching was turned off, or this app is never or no longer held: let it through as a normal notification.
                 held.remove(sbn.key); save(); content.removed(sbn.key); publish()
                 return BatchDecision.Deliver
             }
@@ -188,6 +199,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
 
     fun disconnected() {
         snoozedNotifications = { emptyList() }
+        resnooze = { _, _ -> false }
         handler.removeCallbacks(settle)
     }
 
@@ -199,13 +211,14 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
 
     fun clear(key: String) {
         val entry = held[key] ?: return
-        held[key] = entry.copy(cleared = true)
+        val time = now()
+        held[key] = dismissed(entry, time)
         // A group summary goes with its last child, as it would in the shade.
         held.values.filter {
             it.groupSummary && !it.cleared && it.packageName == entry.packageName && it.groupKey == entry.groupKey &&
                 held.values.none { child -> !child.groupSummary && !child.cleared &&
                     child.packageName == it.packageName && child.groupKey == it.groupKey }
-        }.forEach { held[it.key] = it.copy(cleared = true) }
+        }.forEach { held[it.key] = dismissed(it, time) }
         save()
         content.removed(key)
         publish()
@@ -217,11 +230,12 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
      * notifications still waiting for their first delivery stay held.
      */
     fun clearAll() {
+        val time = now()
         held.replaceAll { key, entry ->
             if (entry.delivered) {
                 if (!entry.cleared) content.markAsRead(key)
                 content.removed(key)
-                entry.copy(cleared = true)
+                if (entry.cleared) entry else dismissed(entry, time)
             } else entry
         }
         save()
@@ -279,6 +293,15 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     }
 
     /**
+     * Marks [entry] cleared and has the system re-post it shortly, so [decide] cancels it now. Left
+     * snoozed until the next delivery, the system would swallow the app's updates to it meanwhile.
+     */
+    private fun dismissed(entry: Held, time: Long): Held {
+        val releaseAt = if (resnooze(entry.key, ClearDelay)) time + ClearDelay else entry.releaseAt
+        return entry.copy(cleared = true, clearedAt = time, releaseAt = releaseAt)
+    }
+
+    /**
      * Opening the batch does not read it; only clearing does. Group summaries count too: when an
      * app removes the individual notifications of a group, its summary is what the list shows.
      */
@@ -323,7 +346,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         held.values.forEach {
             array.put(JSONObject().put("key", it.key).put("package", it.packageName).put("group", it.groupKey)
                 .put("groupSummary", it.groupSummary).put("releaseAt", it.releaseAt)
-                .put("delivered", it.delivered).put("cleared", it.cleared).put("firstPosted", it.firstPosted))
+                .put("delivered", it.delivered).put("cleared", it.cleared).put("firstPosted", it.firstPosted)
+                .put("clearedAt", it.clearedAt))
         }
         preferences?.edit { putString(HeldKey, array.toString()) }
     }
@@ -377,6 +401,8 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         /** How soon the system re-posts notifications whose content is reloaded after a restart. */
         const val ReloadDelay = 3_000L
         const val ReloadGrace = 12_000L
+        /** How soon the system re-posts a cleared notification so it can be cancelled. */
+        const val ClearDelay = 1_000L
         /** A held notification not re-posted this long after its delivery was cancelled by its app. */
         const val StaleAfter = 10 * 60_000L
     }
