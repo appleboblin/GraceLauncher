@@ -59,6 +59,9 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val whenTime: Long = 0L,
     )
 
+    /** The saved applied settings, and whether they include the allowed-app list (older saves do not). */
+    private data class SavedAppliedSchedule(val schedule: DeliverySchedule, val hasPackages: Boolean)
+
     @Volatile var settings: NotificationBatchingSettings? = null
         private set
 
@@ -149,27 +152,35 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     }
 
     /**
-     * Applies a changed delivery schedule to everything still held: moves it to the next delivery
-     * under the new schedule, or releases it when batching is off or has no times. The applied
-     * schedule is saved, so a change made while the listener was away is applied on reconnect and
-     * emissions for unrelated settings do nothing.
+     * Applies a changed hold list or delivery schedule to everything still held: releases
+     * notifications whose app is no longer held, and moves the rest to the next delivery under the
+     * new schedule, or releases them when batching is off or has no times. The applied settings are
+     * saved, so a change made while the listener was away is applied on reconnect and emissions for
+     * unrelated settings do nothing.
      */
     private fun applySchedule() {
         val current = settings ?: return
         if (preferences == null) return
         val schedule = current.deliverySchedule()
-        val applied = readAppliedSchedule()
-        if (applied == schedule) return
-        if (applied == null) {
+        val saved = readAppliedSchedule()
+        if (saved == null) {
             // First run with this version: already-held notifications already follow this schedule.
             saveAppliedSchedule(schedule)
             return
         }
+        var applied = saved.schedule
+        if (!saved.hasPackages) {
+            // Saved before the hold list was tracked: adopt today's list, so only later changes release.
+            applied = applied.copy(allowedPackages = schedule.allowedPackages)
+            saveAppliedSchedule(applied)
+        }
+        if (applied == schedule) return
         if (!listenerConnected) return
         val time = now()
+        val scheduleChanged = applied.enabled != schedule.enabled || applied.deliveryMinutes != schedule.deliveryMinutes
         val plan = reschedulePlan(held.values.map {
-            HeldNotification(it.key, it.releaseAt, it.delivered, it.cleared)
-        }, time, current)
+            HeldNotification(it.key, it.releaseAt, it.delivered, it.cleared, packageName = it.packageName)
+        }, time, current, reschedule = scheduleChanged)
         var changed = false
         var failed = false
         plan.forEach { action ->
@@ -190,18 +201,29 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         if (!failed) saveAppliedSchedule(schedule)
     }
 
-    private fun readAppliedSchedule(): DeliverySchedule? {
+    private fun readAppliedSchedule(): SavedAppliedSchedule? {
         val saved = preferences?.getString(AppliedScheduleKey, null) ?: return null
         return runCatching {
             val json = JSONObject(saved)
             val minutes = json.optJSONArray("deliveryMinutes") ?: return@runCatching null
-            DeliverySchedule(json.optBoolean("enabled"), (0 until minutes.length()).map { minutes.getInt(it) })
+            val packages = json.optJSONArray("allowedPackages")
+            SavedAppliedSchedule(
+                DeliverySchedule(
+                    enabled = json.optBoolean("enabled"),
+                    deliveryMinutes = (0 until minutes.length()).map { minutes.getInt(it) },
+                    allowedPackages = packages?.let { array ->
+                        (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet()
+                    },
+                ),
+                hasPackages = json.has("allowedPackages"),
+            )
         }.getOrNull()
     }
 
     private fun saveAppliedSchedule(schedule: DeliverySchedule) {
         preferences?.edit {
             putString(AppliedScheduleKey, JSONObject().put("enabled", schedule.enabled)
+                .put("allowedPackages", schedule.allowedPackages?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
                 .put("deliveryMinutes", JSONArray(schedule.deliveryMinutes)).toString())
         }
     }
@@ -227,7 +249,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             if (next == null) {
                 // Batching was turned off, or this app is never or no longer held: let it through as a normal notification.
                 held.remove(sbn.key); save(); content.removed(sbn.key); publish()
-                if (state.value.count == 0) cancelSummary()
+                refreshSummary()
                 return BatchDecision.Deliver
             }
             if (!existing.delivered && !existing.groupSummary) announceNew = true
@@ -386,6 +408,20 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         if (removed.isEmpty()) return
         removed.forEach { held.remove(it); content.removed(it) }
         save(); publish()
+    }
+
+    /** Keeps the batch summary in step when released notifications leave the batch. */
+    private fun refreshSummary() {
+        val context = appContext ?: return
+        val batch = state.value
+        when (summaryActionAfterRelease(batch.count, summaryShowing, settings?.summaryNotification != false)) {
+            SummaryAction.Cancel -> cancelSummary()
+            SummaryAction.Update -> {
+                NotificationBatchSummary.show(context, batch.count, batch.notifications.keys.map { appLabel(context, it) })
+                summaryShowing = true
+            }
+            SummaryAction.None -> Unit
+        }
     }
 
     private fun cancelSummary() {
