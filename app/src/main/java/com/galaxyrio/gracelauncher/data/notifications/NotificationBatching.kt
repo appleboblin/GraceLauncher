@@ -1,11 +1,6 @@
 package com.galaxyrio.gracelauncher.data.notifications
 
 import android.app.Notification
-import android.content.Context
-import android.content.Intent
-import android.provider.AlarmClock
-import android.provider.Telephony
-import android.telecom.TelecomManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -19,13 +14,13 @@ enum class NotificationIconStyle(val id: String) {
 }
 
 /**
- * Notification batching: notifications from apps that are not allowed through are held
+ * Notification batching: notifications from the apps the user selects are held
  * (snoozed) and delivered together at [deliveryMinutes], announced by one summary notification.
  */
 data class NotificationBatchingSettings(
     val enabled: Boolean = false,
-    /** Packages whose notifications are never held. null until batching is first enabled. */
-    val allowedPackages: Set<String>? = null,
+    /** Packages whose notifications are held. Opt-in: every other app, including a new one, notifies as usual. */
+    val heldPackages: Set<String> = emptySet(),
     /** Delivery times as minutes after midnight, sorted and distinct. */
     val deliveryMinutes: List<Int> = DefaultDeliveryMinutes,
     /** Announce each delivered batch with one notification; off delivers silently to the home screen. */
@@ -36,7 +31,7 @@ data class NotificationBatchingSettings(
 
     fun encode(): String = normalized().let { value ->
         JSONObject().put("enabled", value.enabled)
-            .put("allowedPackages", value.allowedPackages?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
+            .put("heldPackages", JSONArray(value.heldPackages.sorted()))
             .put("deliveryMinutes", JSONArray(value.deliveryMinutes))
             .put("summaryNotification", value.summaryNotification)
             .put("iconStyle", value.iconStyle.id)
@@ -50,9 +45,9 @@ data class NotificationBatchingSettings(
             val json = JSONObject(value ?: return NotificationBatchingSettings())
             NotificationBatchingSettings(
                 enabled = json.optBoolean("enabled", false),
-                allowedPackages = json.optJSONArray("allowedPackages")?.let { array ->
+                heldPackages = json.optJSONArray("heldPackages")?.let { array ->
                     (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet()
-                },
+                }.orEmpty(),
                 deliveryMinutes = json.optJSONArray("deliveryMinutes")?.let { array ->
                     (0 until array.length()).map { array.optInt(it, -1) }
                 } ?: DefaultDeliveryMinutes,
@@ -92,13 +87,13 @@ internal fun nextDelivery(now: Instant, deliveryMinutes: List<Int>, zone: ZoneId
 internal data class DeliverySchedule(
     val enabled: Boolean,
     val deliveryMinutes: List<Int>,
-    /** Apps that are not held; null until batching is first enabled. */
-    val allowedPackages: Set<String>?,
+    /** Apps whose notifications are held. */
+    val heldPackages: Set<String>,
 )
 
 /** Ignores settings changes that do not affect what is held or when, such as the summary or icon style. */
 internal fun NotificationBatchingSettings.deliverySchedule() =
-    DeliverySchedule(enabled, normalized().deliveryMinutes, allowedPackages)
+    DeliverySchedule(enabled, normalized().deliveryMinutes, heldPackages)
 
 /** A held notification, reduced to what applying changed settings needs to know. */
 internal data class HeldNotification(
@@ -169,7 +164,7 @@ internal fun summaryActionAfterRelease(
 
 /** Whether notifications from [packageName] are still held, for a re-post of one that was held earlier. */
 internal fun stillHeld(packageName: String, settings: NotificationBatchingSettings): Boolean =
-    settings.enabled && packageName !in settings.allowedPackages.orEmpty()
+    settings.enabled && packageName in settings.heldPackages
 
 /**
  * Whether the app updated a cleared notification while the system still held it. The system's
@@ -211,14 +206,5 @@ internal fun shouldHold(candidate: BatchCandidate, settings: NotificationBatchin
     settings.enabled && settings.deliveryMinutes.isNotEmpty() &&
         !ownPackage && !systemComponent && currentUser && !ongoing && !fullScreen && !media && hasText &&
         category !in AlwaysDeliveredCategories &&
-        packageName !in settings.allowedPackages.orEmpty()
-}
-
-/** The default SMS, phone and clock apps, allowed through when batching is first enabled. */
-internal fun defaultAllowedPackages(context: Context): Set<String> = buildSet {
-    runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()?.let(::add)
-    runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()?.let(::add)
-    runCatching {
-        context.packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName
-    }.getOrNull()?.takeIf { it != "android" }?.let(::add)
+        packageName in settings.heldPackages
 }

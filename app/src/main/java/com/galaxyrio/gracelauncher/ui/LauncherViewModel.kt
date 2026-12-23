@@ -95,7 +95,6 @@ import com.galaxyrio.gracelauncher.data.notifications.NotificationAppId
 import com.galaxyrio.gracelauncher.data.notifications.AppNotification
 import com.galaxyrio.gracelauncher.data.notifications.appNotifications
 import com.galaxyrio.gracelauncher.data.notifications.NotificationBatchState
-import com.galaxyrio.gracelauncher.data.notifications.defaultAllowedPackages
 import com.galaxyrio.gracelauncher.data.notifications.notificationBatcher
 import com.galaxyrio.gracelauncher.data.weather.BreezyWeatherRepository
 import com.galaxyrio.gracelauncher.data.weather.GadgetbridgeWeatherRepository
@@ -1494,11 +1493,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun requestNotificationBatch() { _notificationBatchRequested.value = true }
     fun notificationBatchShown() { _notificationBatchRequested.value = false }
 
-    /** First enable pre-selects the default SMS, phone and clock apps as allowed through. */
-    fun setNotificationBatching(enabled: Boolean) = updateSettings { current ->
-        val batching = current.notificationBatching
-        current.copy(notificationBatching = batching.copy(enabled = enabled,
-            allowedPackages = batching.allowedPackages ?: defaultAllowedPackages(getApplication())))
+    fun setNotificationBatching(enabled: Boolean) = updateSettings {
+        it.copy(notificationBatching = it.notificationBatching.copy(enabled = enabled))
     }
 
     fun renameApp(app: LauncherApp, label: String) {

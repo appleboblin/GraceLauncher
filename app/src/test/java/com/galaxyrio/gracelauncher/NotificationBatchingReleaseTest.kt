@@ -24,7 +24,7 @@ class NotificationBatchingReleaseTest {
         // move the mail entry to 20:00. Changing only the held list must leave it at 12:00.
         val now = at("2026-12-02T11:59:30").toEpochMilli()
         val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
-            allowedPackages = setOf("sms.app"))
+            heldPackages = setOf("mail", "chat"))
         val plan = reschedulePlan(listOf(
             held("mail", at("2026-12-02T12:00")),
             held("chat", at("2026-12-02T20:00"), delivered = true),
