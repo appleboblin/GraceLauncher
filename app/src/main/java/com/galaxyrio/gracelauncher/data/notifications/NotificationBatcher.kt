@@ -59,7 +59,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val whenTime: Long = 0L,
     )
 
-    /** The saved applied settings, and whether they include the allowed-app list (older saves do not). */
+    /** The saved applied settings, and whether they include the held-app list (older saves do not). */
     private data class SavedAppliedSchedule(val schedule: DeliverySchedule, val hasPackages: Boolean)
 
     @Volatile var settings: NotificationBatchingSettings? = null
@@ -171,7 +171,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         var applied = saved.schedule
         if (!saved.hasPackages) {
             // Saved before the hold list was tracked: adopt today's list, so only later changes release.
-            applied = applied.copy(allowedPackages = schedule.allowedPackages)
+            applied = applied.copy(heldPackages = schedule.heldPackages)
             saveAppliedSchedule(applied)
         }
         if (applied == schedule) return
@@ -206,16 +206,16 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         return runCatching {
             val json = JSONObject(saved)
             val minutes = json.optJSONArray("deliveryMinutes") ?: return@runCatching null
-            val packages = json.optJSONArray("allowedPackages")
+            val packages = json.optJSONArray("heldPackages")
             SavedAppliedSchedule(
                 DeliverySchedule(
                     enabled = json.optBoolean("enabled"),
                     deliveryMinutes = (0 until minutes.length()).map { minutes.getInt(it) },
-                    allowedPackages = packages?.let { array ->
+                    heldPackages = packages?.let { array ->
                         (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet()
-                    },
+                    }.orEmpty(),
                 ),
-                hasPackages = json.has("allowedPackages"),
+                hasPackages = json.has("heldPackages"),
             )
         }.getOrNull()
     }
@@ -223,7 +223,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     private fun saveAppliedSchedule(schedule: DeliverySchedule) {
         preferences?.edit {
             putString(AppliedScheduleKey, JSONObject().put("enabled", schedule.enabled)
-                .put("allowedPackages", schedule.allowedPackages?.let { JSONArray(it.sorted()) } ?: JSONObject.NULL)
+                .put("heldPackages", JSONArray(schedule.heldPackages.sorted()))
                 .put("deliveryMinutes", JSONArray(schedule.deliveryMinutes)).toString())
         }
     }

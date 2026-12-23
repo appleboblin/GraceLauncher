@@ -56,7 +56,7 @@ class NotificationBatchingTest {
         assertEquals(ZonedDateTime.of(2026, 3, 8, 3, 30, 0, 0, zone).toInstant(), next)
     }
 
-    private val enabled = NotificationBatchingSettings(enabled = true, allowedPackages = setOf("sms.app"))
+    private val enabled = NotificationBatchingSettings(enabled = true, heldPackages = setOf("mail.app"))
     private fun candidate(
         packageName: String = "mail.app", ownPackage: Boolean = false, currentUser: Boolean = true,
         ongoing: Boolean = false, category: String? = null, fullScreen: Boolean = false, media: Boolean = false,
@@ -69,7 +69,17 @@ class NotificationBatchingTest {
         assertTrue(shouldHold(candidate(category = Notification.CATEGORY_EMAIL), enabled))
     }
 
-    @Test fun allowedAppsAndDisabledBatchingAreDelivered() {
+    @Test fun nothingIsHeldUntilAnAppIsSelected() {
+        val fresh = NotificationBatchingSettings(enabled = true)
+        assertFalse(shouldHold(candidate(), fresh))
+        assertFalse(stillHeld("mail.app", fresh))
+        // Selecting one app does not affect others, such as one installed later.
+        val selected = fresh.copy(heldPackages = setOf("mail.app"))
+        assertTrue(shouldHold(candidate(), selected))
+        assertFalse(shouldHold(candidate(packageName = "new.app"), selected))
+    }
+
+    @Test fun unselectedAppsAndDisabledBatchingAreDelivered() {
         assertFalse(shouldHold(candidate(packageName = "sms.app"), enabled))
         assertFalse(shouldHold(candidate(), enabled.copy(enabled = false)))
         assertFalse(shouldHold(candidate(), enabled.copy(deliveryMinutes = emptyList())))
@@ -118,9 +128,9 @@ class NotificationBatchingTest {
     }
 
     @Test fun aHeldNotificationIsReleasedOnceItsAppIsDeselected() {
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times, heldPackages = setOf("mail"))
         assertTrue(stillHeld("mail", settings))
-        assertFalse(stillHeld("mail", settings.copy(allowedPackages = setOf("mail"))))
+        assertFalse(stillHeld("mail", settings.copy(heldPackages = emptySet())))
         assertFalse(stillHeld("mail", settings.copy(enabled = false)))
     }
 
@@ -140,14 +150,14 @@ class NotificationBatchingTest {
     @Test fun addingADeliveryTimeMovesWaitingNotificationsToIt() {
         // Held at 00:10 for 07:00; adding 00:18 releases them at 00:18 instead.
         val now = at("2026-12-02T00:10").toEpochMilli()
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = listOf(7 * 60, 18))
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = listOf(7 * 60, 18), heldPackages = setOf("mail"))
         assertEquals(listOf(RescheduleAction.Move("mail", at("2026-12-02T00:18").toEpochMilli())),
             reschedulePlan(listOf(held(releaseAt = at("2026-12-02T07:00"))), now, settings, zone))
     }
 
     @Test fun removingADeliveryTimeMovesItsNotificationsToTheNextRemainingOne() {
         val now = at("2026-12-02T06:50").toEpochMilli()
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = listOf(9 * 60, 20 * 60))
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = listOf(9 * 60, 20 * 60), heldPackages = setOf("mail"))
         assertEquals(listOf(RescheduleAction.Move("mail", at("2026-12-02T09:00").toEpochMilli())),
             reschedulePlan(listOf(held(releaseAt = at("2026-12-02T07:00"))), now, settings, zone))
     }
@@ -155,7 +165,8 @@ class NotificationBatchingTest {
     @Test fun theWholeHeldQueueMovesTogetherIncludingDeliveredItems() {
         val now = at("2026-12-02T09:30").toEpochMilli()
         val next = at("2026-12-02T12:00").toEpochMilli()
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
+            heldPackages = setOf("waiting", "delivered"))
         val plan = reschedulePlan(listOf(
             held("waiting", at("2026-12-02T16:00")),
             held("delivered", at("2026-12-02T20:00"), delivered = true),
@@ -165,7 +176,8 @@ class NotificationBatchingTest {
 
     @Test fun clearedAndAlreadyDueNotificationsAreLeftAlone() {
         val now = at("2026-12-02T09:30").toEpochMilli()
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times)
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
+            heldPackages = setOf("cleared", "reloading", "overdue", "already-there"))
         val plan = reschedulePlan(listOf(
             // Waiting for its own cancel re-post.
             held("cleared", at("2026-12-02T12:00"), cleared = true),
@@ -180,7 +192,8 @@ class NotificationBatchingTest {
 
     @Test fun noDeliveryTimesReleasesEverythingNow() {
         val now = at("2026-12-02T09:30").toEpochMilli()
-        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = emptyList())
+        val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = emptyList(),
+            heldPackages = setOf("waiting", "delivered"))
         assertEquals(listOf(RescheduleAction.Release("waiting"), RescheduleAction.Release("delivered")),
             reschedulePlan(listOf(
                 held("waiting", at("2026-12-02T12:00")),
@@ -190,7 +203,8 @@ class NotificationBatchingTest {
 
     @Test fun turningBatchingOffReleasesEverythingNow() {
         val now = at("2026-12-02T09:30").toEpochMilli()
-        val settings = NotificationBatchingSettings(enabled = false, deliveryMinutes = times)
+        val settings = NotificationBatchingSettings(enabled = false, deliveryMinutes = times,
+            heldPackages = setOf("mail", "cleared"))
         val plan = reschedulePlan(listOf(
             held(releaseAt = at("2026-12-02T12:00")),
             // A cleared entry still waits for its own cancel re-post.
@@ -199,11 +213,11 @@ class NotificationBatchingTest {
         assertEquals(listOf(RescheduleAction.Release("mail")), plan)
     }
 
-    @Test fun allowingAnAppReleasesItsHeldNotificationsNow() {
+    @Test fun deselectingAnAppReleasesItsHeldNotificationsNow() {
         val now = at("2026-12-02T09:30").toEpochMilli()
         val next = at("2026-12-02T12:00").toEpochMilli()
         val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
-            allowedPackages = setOf("sms.app"))
+            heldPackages = setOf("mail", "chat"))
         val plan = reschedulePlan(listOf(
             held("sms.app", at("2026-12-02T20:00")),
             held("mail", at("2026-12-02T20:00")),
@@ -216,10 +230,10 @@ class NotificationBatchingTest {
         ), plan)
     }
 
-    @Test fun allowingAnAppLeavesClearedAndImminentEntriesToTheirRepost() {
+    @Test fun deselectingAnAppLeavesClearedAndImminentEntriesToTheirRepost() {
         val now = at("2026-12-02T09:30").toEpochMilli()
         val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
-            allowedPackages = setOf("sms.app"))
+            heldPackages = setOf("mail", "chat"))
         val plan = reschedulePlan(listOf(
             held("sms.app", at("2026-12-02T12:00"), cleared = true),
             held("sms.app", at("2026-12-02T09:30:03")),
@@ -227,18 +241,18 @@ class NotificationBatchingTest {
         assertTrue(plan.isEmpty())
     }
 
-    @Test fun allowingAnAppCountsAsAChangeToApply() {
+    @Test fun deselectingAnAppCountsAsAChangeToApply() {
         val settings = NotificationBatchingSettings(enabled = true, deliveryMinutes = times,
-            allowedPackages = setOf("sms.app"))
+            heldPackages = setOf("mail", "chat"))
         assertNotEquals(settings.deliverySchedule(),
-            settings.copy(allowedPackages = setOf("sms.app", "mail.app")).deliverySchedule())
+            settings.copy(heldPackages = setOf("mail")).deliverySchedule())
         // The same list in another order is not a change.
         assertEquals(settings.deliverySchedule(),
-            settings.copy(allowedPackages = setOf("sms.app")).deliverySchedule())
+            settings.copy(heldPackages = setOf("chat", "mail")).deliverySchedule())
     }
 
     @Test fun unrelatedSettingsDoNotChangeTheDeliverySchedule() {
-        val settings = NotificationBatchingSettings(enabled = true, allowedPackages = setOf("sms.app"),
+        val settings = NotificationBatchingSettings(enabled = true, heldPackages = setOf("mail", "chat"),
             deliveryMinutes = times)
         assertEquals(settings.deliverySchedule(), settings.copy(
             summaryNotification = false, iconStyle = NotificationIconStyle.Hidden).deliverySchedule())

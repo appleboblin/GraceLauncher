@@ -11,9 +11,8 @@
     <string name="notification_batch_remove_time">Remove %1$s</string>
     <string name="notification_batch_no_times">Add at least one delivery time. Without one, nothing is held.</string>
     <string name="notification_batch_held_apps">Held apps</string>
-    <string name="notification_batch_held_apps_description">Notifications from selected apps wait for the next delivery. Deselect an app to get its notifications right away. New apps are selected automatically.</string>
-    <string name="notification_batch_held_all">All apps</string>
-    <string name="notification_batch_held_except">All except %1$s</string>
+    <string name="notification_batch_held_apps_description">Notifications from selected apps wait for the next delivery. All other apps, including newly installed ones, notify right away.</string>
+    <string name="notification_batch_held_none">No apps selected. Nothing is held until you choose apps.</string>
     <string name="notification_batch_held_count">%1$d of %2$d apps</string>
     <string name="notification_batch_select_all">Select all</string>
     <string name="notification_batch_deselect_all">Deselect all</string>

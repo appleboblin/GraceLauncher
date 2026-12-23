@@ -181,4 +181,12 @@ class NotificationInteractionsTest {
             assertEquals(style, NotificationBatchingSettings.decode(NotificationBatchingSettings(iconStyle = style).encode()).iconStyle)
         }
     }
+
+    @Test fun heldAppsSaveAndLoad() {
+        val settings = NotificationBatchingSettings(enabled = true, heldPackages = setOf("mail.app", "chat.app"))
+        assertEquals(settings, NotificationBatchingSettings.decode(settings.encode()))
+        // Settings saved when every app was held by default start with nothing selected.
+        assertEquals(emptySet<String>(),
+            NotificationBatchingSettings.decode("""{"enabled":true,"allowedPackages":["sms.app"]}""").heldPackages)
+    }
 }

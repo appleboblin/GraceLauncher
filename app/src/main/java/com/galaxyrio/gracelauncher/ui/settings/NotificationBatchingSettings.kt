@@ -112,13 +112,12 @@ internal fun NotificationBatchingSettingsScreen(state: LauncherUiState, actions:
             }
             item { SettingsHeading(stringResource(R.string.notification_batch_held_apps)) }
             item {
-                val allowed = settings.allowedPackages.orEmpty()
                 val apps = state.batchableApps().distinctBy { it.packageName }
-                val except = apps.filter { it.packageName in allowed }.map { it.label }.sorted()
+                val held = apps.filter { it.packageName in settings.heldPackages }.map { it.label }.sorted()
                 SettingsActionItem(stringResource(R.string.notification_batch_held_apps), when {
-                    except.isEmpty() -> stringResource(R.string.notification_batch_held_all)
-                    except.size <= 5 -> stringResource(R.string.notification_batch_held_except, except.joinToString(", "))
-                    else -> stringResource(R.string.notification_batch_held_count, apps.size - except.size, apps.size)
+                    held.isEmpty() -> stringResource(R.string.notification_batch_held_none)
+                    held.size <= 5 -> held.joinToString(", ")
+                    else -> stringResource(R.string.notification_batch_held_count, held.size, apps.size)
                 }, 0, 1, "notification_batch_held_apps", leading = { LauncherIcon(LauncherSymbol.Apps) }, onClick = onChooseApps)
             }
             item { SettingsHeading(stringResource(R.string.notification_batch_summary)) }
@@ -203,30 +202,30 @@ private fun LauncherUiState.batchableApps() = allApps.filter { it.folderId == nu
     !it.isPrivateSpace && !it.isCloneProfile && !it.isLauncherSettings }
 
 /**
- * Apps whose notifications are held. Only the unselected apps are stored, so new apps are held too.
+ * Apps whose notifications are held. Only the selected apps are stored, so new apps notify as usual.
  * Selection is by package, so every activity of an app counts.
  */
 @Composable
 internal fun NotificationBatchingAppsScreen(state: LauncherUiState, actions: LauncherActions, onBack: () -> Unit) {
-    val allowed = state.settings.notificationBatching.allowedPackages.orEmpty()
+    val saved = state.settings.notificationBatching.heldPackages
     var selection by rememberSaveable { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    val allowedPackages = allowed.toMutableSet().apply {
+    val heldPackages = saved.toMutableSet().apply {
         selection.forEach { (pkg, on) -> if (on) add(pkg) else remove(pkg) }
     }.toSet()
     val apps = state.batchableApps()
-    fun setAll(held: Boolean) { selection = selection + apps.associate { it.packageName to !held } }
+    fun setAll(held: Boolean) { selection = selection + apps.associate { it.packageName to held } }
     val query = rememberTextFieldState()
     SettingsScaffold(stringResource(R.string.notification_batch_held_apps), "notification_batch_apps", onBack,
         actions = {
             SettingsAppBarAction(text = stringResource(R.string.settings_save), onClick = {
-                actions.updateSettings { it.copy(notificationBatching = it.notificationBatching.copy(allowedPackages = allowedPackages)) }
+                actions.updateSettings { it.copy(notificationBatching = it.notificationBatching.copy(heldPackages = heldPackages)) }
                 onBack()
             }, enabled = LocalSettingsStorageState.current.canEdit)
         },
     ) { padding ->
         AppSelectionList(
-            apps = apps, selectedKeys = apps.filter { it.packageName !in allowedPackages }.map { it.key }.toSet(), query = query,
-            onSelect = { app -> selection = selection + (app.packageName to (app.packageName !in allowedPackages)) },
+            apps = apps, selectedKeys = apps.filter { it.packageName in heldPackages }.map { it.key }.toSet(), query = query,
+            onSelect = { app -> selection = selection + (app.packageName to (app.packageName !in heldPackages)) },
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             itemTagPrefix = "notification_batch_app",
         ) {
