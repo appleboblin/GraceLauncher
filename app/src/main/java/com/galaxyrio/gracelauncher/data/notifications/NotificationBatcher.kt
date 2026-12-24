@@ -31,6 +31,8 @@ data class NotificationBatchState(
     val nextDelivery: Long? = null,
     /** Held notifications still waiting for their first delivery, by app. */
     val waiting: Map<String, List<AppNotification>> = emptyMap(),
+    /** The newest delivery that has started to arrive, which can be before its content is known. */
+    val latestDelivery: Long = 0L,
 ) {
     val count: Int get() = notifications.values.sumOf { it.size } + pendingContent
 }
@@ -87,7 +89,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     private var preferences: android.content.SharedPreferences? = null
     private var appContext: Context? = null
     private val handler = Handler(Looper.getMainLooper())
-    private var announceNew = false
+    private val announcement = DeliveryAnnouncement()
     private var summaryShowing = false
     private val _state = MutableStateFlow(NotificationBatchState())
     val state = _state.asStateFlow()
@@ -109,6 +111,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                     item.optLong("whenTime"))
             }
         }
+        announcement.restore(preferences?.getLong(ViewedDeliveryKey, 0L) ?: 0L)
         content.connected(emptyList(), context = context) { key -> clear(key); true }
         // Notifications waiting for a delivery time join a batch that is still unread.
         if (hasUnreadBatch()) {
@@ -232,6 +235,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
     fun decide(sbn: StatusBarNotification): BatchDecision {
         val settings = settings ?: return BatchDecision.Deliver
         val time = now()
+        announcement.forgetAfter(time + RepostTolerance)
         val existing = held[sbn.key]
         if (existing != null && existing.cleared && updatedSinceCleared(existing.whenTime, sbn.notification.`when`)) {
             // The app updated it while the system still held the cleared copy: it's a new notification.
@@ -252,7 +256,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
                 refreshSummary()
                 return BatchDecision.Deliver
             }
-            if (!existing.delivered && !existing.groupSummary) announceNew = true
+            if (!existing.delivered) announcement.delivered(existing.releaseAt, announce = !existing.groupSummary)
             held[sbn.key] = existing.copy(releaseAt = next.toEpochMilli(), delivered = true, whenTime = sbn.notification.`when`)
             save()
             return BatchDecision.Hold(next.toEpochMilli() - time)
@@ -337,8 +341,16 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         cancelSummary()
     }
 
-    /** Opening the batch reads it: the summary notification goes away, the list stays. */
-    fun seen() = cancelSummary()
+    /**
+     * The batch is on screen: the summary notification goes away, the list stays. The rest of the
+     * same delivery does not bring the summary back.
+     */
+    fun seen() {
+        val before = announcement.viewedDelivery
+        announcement.viewed()
+        if (announcement.viewedDelivery != before) preferences?.edit { putLong(ViewedDeliveryKey, announcement.viewedDelivery) }
+        cancelSummary()
+    }
 
     /**
      * Runs once a burst of re-posts has settled. New deliveries post the summary (one alert); an
@@ -351,11 +363,11 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val batch = state.value
         if (batch.count == 0 || settings?.summaryNotification == false) {
             if (summaryShowing) cancelSummary()
-        } else if (announceNew || summaryShowing) {
+        } else if (announcement.pending || summaryShowing) {
             NotificationBatchSummary.show(context, batch.count, batch.notifications.keys.map { appLabel(context, it) })
             summaryShowing = true
         }
-        announceNew = false
+        announcement.settled()
     }
 
     /**
@@ -374,7 +386,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
             if (!postedTogether(groupPostTimes.getValue(group.key), sbn.postTime)) return@forEach
             val existing = held[sbn.key]
             if (existing != null && (existing.cleared || (existing.releaseAt >= group.releaseAt && sbn.key in contentKeys))) return@forEach
-            if (existing != null && !existing.delivered && group.delivered) announceNew = true
+            if (existing != null && !existing.delivered && group.delivered) announcement.delivered(existing.releaseAt)
             held[sbn.key] = existing?.copy(releaseAt = group.releaseAt, delivered = existing.delivered || group.delivered, whenTime = sbn.notification.`when`)
                 ?: Held(sbn.key, sbn.packageName, sbn.groupKey, groupSummary = false, releaseAt = group.releaseAt,
                     delivered = group.delivered, firstPosted = sbn.postTime, whenTime = sbn.notification.`when`)
@@ -446,7 +458,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         val shownKeys = shown.values.flatten().map { it.key }.toSet()
         val missing = delivered.count { !it.groupSummary && it.key !in shownKeys }
         _state.value = NotificationBatchState(shown, missing,
-            held.values.filter { !it.cleared }.minOfOrNull { it.releaseAt }, waiting)
+            held.values.filter { !it.cleared }.minOfOrNull { it.releaseAt }, waiting, announcement.latestDelivery)
     }
 
     private fun save() {
@@ -503,6 +515,7 @@ internal class NotificationBatcher(private val now: () -> Long = System::current
         const val PreferencesFile = "notification_batching"
         const val HeldKey = "held"
         const val AppliedScheduleKey = "applied_schedule"
+        const val ViewedDeliveryKey = "viewed_delivery"
         /** Re-posts arrive at the end of the snooze; allow for alarm skew. */
         const val RepostTolerance = 5_000L
         /** Re-posts for one delivery arrive within a second; announce once they settle. */
