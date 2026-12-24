@@ -199,6 +199,8 @@ private fun UsageBreakerTracker.read(usage: UsageStatsManager, from: Long, to: L
 
 private object UsageBreakerNotification {
     private const val NotificationId = 0x7562
+    private const val GroupSummaryId = 0x7563
+    private const val GroupKey = "usage_breaker"
     private const val ChannelId = "usage_breaker_reminders"
     // A separate channel, because Android lets an app set Do Not Disturb bypass only when it creates a channel.
     private const val DndChannelId = "usage_breaker_reminders_dnd"
@@ -232,8 +234,26 @@ private object UsageBreakerNotification {
             .setContentIntent(home)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(GroupKey)
             .build()
-        return runCatching { manager.notify(NotificationId, notification) }.isSuccess
+        // Android 16 bundles an app's ungrouped notifications as soon as there are two, and tapping
+        // that bundle opens Grace's settings. A group of its own keeps the reminder out of it, but
+        // only with a summary: a group without one is bundled as well. With a single reminder in the
+        // group the system shows just the reminder. The summary goes first and never alerts.
+        val groupSummary = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ms_hourglass_empty)
+            .setContentTitle(context.getString(R.string.usage_breaker))
+            .setContentIntent(home)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(GroupKey)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .build()
+        return runCatching {
+            manager.notify(GroupSummaryId, groupSummary)
+            manager.notify(NotificationId, notification)
+        }.isSuccess
     }
 
 }
