@@ -54,7 +54,7 @@ internal fun NotificationBatchSheet(uiState: LauncherUiState, actions: LauncherA
     val batch = uiState.notificationBatch
     // Showing the batch reads it: the summary notification goes away, the list stays. This runs again
     // when a delivery arrives while the list is open, so it is not announced on top of the list.
-    LaunchedEffect(batch.notifications, batch.pendingContent) { actions.notificationBatchSeen() }
+    LaunchedEffect(batch.notifications, batch.pendingContent, batch.latestDelivery) { actions.notificationBatchSeen() }
     val bottomPadding = 24.dp + launcherSheetBottomInset()
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("notification_batch")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
